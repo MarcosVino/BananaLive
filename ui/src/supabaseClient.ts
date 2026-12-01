@@ -140,6 +140,7 @@ export interface ServerRecord {
   accent_color: string;
   invite_code: string;
   owner_id: string;
+  require_approval: boolean;
   created_at: string;
   channels: ServerChannelRecord[];
 }
@@ -149,6 +150,34 @@ export interface ServerMemberRecord {
   role: 'owner' | 'admin' | 'member';
   nickname: string;
   joined_at: string;
+}
+
+export interface PendingJoinRequestRecord {
+  id: string;
+  server_id: string;
+  server_name: string;
+  accent_color: string;
+  requester_id: string;
+  requester_nickname: string;
+  requested_at: string;
+}
+
+export interface MyJoinRequestRecord {
+  id: string;
+  server_id: string;
+  server_name: string;
+  accent_color: string;
+  status: 'pending' | 'rejected';
+  requested_at: string;
+  resolved_at: string | null;
+}
+
+export interface JoinRequestResult {
+  status: 'already_member' | 'joined' | 'pending' | 'rejected';
+  server_id: string;
+  server_name: string;
+  accent_color: string;
+  request_id?: string;
 }
 
 export interface ChannelPresenceEntry {
@@ -162,7 +191,7 @@ export interface ChannelPresenceEntry {
 export async function fetchUserServers(): Promise<ServerRecord[]> {
   const { data: servers, error } = await supabase
     .from('servers')
-    .select('id, name, accent_color, invite_code, owner_id, created_at')
+    .select('id, name, accent_color, invite_code, owner_id, require_approval, created_at')
     .order('created_at', { ascending: true });
 
   if (error || !servers || servers.length === 0) return [];
@@ -184,6 +213,7 @@ export async function fetchUserServers(): Promise<ServerRecord[]> {
 
   return servers.map((s) => ({
     ...s,
+    require_approval: s.require_approval ?? true,
     channels: byServer.get(s.id) || [],
   }));
 }
@@ -205,14 +235,72 @@ export async function createServerWithChannels(
   return created;
 }
 
-export async function joinServerByInvite(inviteCode: string): Promise<{ id: string; name: string }> {
-  const { data, error } = await supabase.rpc('join_server_by_invite', {
+export async function requestServerJoin(
+  inviteCode: string,
+  nickname?: string
+): Promise<JoinRequestResult> {
+  const { data, error } = await supabase.rpc('request_server_join', {
     p_invite_code: inviteCode.trim(),
+    p_nickname: nickname?.trim() || null,
   });
   if (error || !data) {
-    throw new Error(error?.message || 'Convite inválido.');
+    throw new Error(error?.message || 'Link ou convite inválido.');
   }
-  return { id: data.id, name: data.name };
+  return data as JoinRequestResult;
+}
+
+export async function resolveServerJoinRequest(
+  requestId: string,
+  approve: boolean
+): Promise<{ request_id: string; server_id: string; status: 'approved' | 'rejected' }> {
+  const { data, error } = await supabase.rpc('resolve_server_join_request', {
+    p_request_id: requestId,
+    p_approve: approve,
+  });
+  if (error || !data) {
+    throw new Error(error?.message || 'Não foi possível responder ao pedido.');
+  }
+  return data as { request_id: string; server_id: string; status: 'approved' | 'rejected' };
+}
+
+export async function fetchPendingJoinRequests(
+  serverId?: string
+): Promise<PendingJoinRequestRecord[]> {
+  const { data, error } = await supabase.rpc('list_pending_join_requests', {
+    p_server_id: serverId ?? null,
+  });
+  if (error || !data) return [];
+  return data as PendingJoinRequestRecord[];
+}
+
+export async function fetchMyJoinRequests(): Promise<MyJoinRequestRecord[]> {
+  const { data, error } = await supabase.rpc('list_my_join_requests');
+  if (error || !data) return [];
+  return data as MyJoinRequestRecord[];
+}
+
+export async function cancelMyJoinRequest(requestId: string): Promise<void> {
+  await supabase.rpc('cancel_my_join_request', { p_request_id: requestId });
+}
+
+export async function toggleServerApproval(
+  serverId: string,
+  requireApproval: boolean
+): Promise<boolean> {
+  const { data, error } = await supabase.rpc('toggle_server_approval', {
+    p_server_id: serverId,
+    p_require: requireApproval,
+  });
+  if (error) throw new Error(error.message);
+  return Boolean(data);
+}
+
+export async function regenerateServerInvite(serverId: string): Promise<string> {
+  const { data, error } = await supabase.rpc('regenerate_server_invite', {
+    p_server_id: serverId,
+  });
+  if (error || !data) throw new Error(error?.message || 'Não foi possível gerar novo link.');
+  return String(data);
 }
 
 export async function createServerChannel(

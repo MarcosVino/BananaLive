@@ -1,6 +1,6 @@
 {
-  "version": "1.7.2",
-  "size": "~1.2 MB",
-  "url": "https://github.com/MarcosVino/MacacoLive/releases/download/v1.7.2/MacacoLive.exe",
-  "notes": "Versão Web/Celular em /app/ para assistir lives no Android e iPhone, desbloqueio de som no toque e melhorias de login"
+  "version": "1.8.0",
+  "size": "~1.3 MB",
+  "url": "https://github.com/MarcosVino/MacacoLive/releases/download/v1.8.0/MacacoLive.exe",
+  "notes": "Links diretos para salas e servidores (sem senha manual) com aprovação em tempo real pelo dono do servidor"
 }

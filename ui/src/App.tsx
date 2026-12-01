@@ -5,13 +5,14 @@ import {
   BellOff,
   Camera,
   Check,
-  Copy,
+  Clock,
   Download,
   Eye,
   EyeOff,
   Film,
   Gamepad2,
   Hash,
+  Link2,
   LoaderCircle,
   Lock,
   LogOut,
@@ -29,7 +30,6 @@ import {
   Radio,
   RefreshCw,
   ShieldCheck,
-  Shuffle,
   SlidersHorizontal,
   Square,
   Trash2,
@@ -39,31 +39,49 @@ import {
   Volume2,
   VolumeX,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { BananaIcon, BananaOverlay } from './components/BananaOverlay';
 import { RoomChat } from './components/RoomChat';
 import { ServerLobby } from './components/ServerLobby';
 import { ShareModal } from './components/ShareModal';
+import {
+  buildQuickRoomUrl,
+  buildServerInviteUrl,
+  clearLocationLinkParams,
+  generateQuickRoomCreds,
+  ParsedMacacoLink,
+  parseMacacoLink,
+  readLinkFromCurrentLocation,
+} from './links';
 import { LogoMark } from './Logo';
 import { nativeBridge } from './nativeBridge';
 import { playBananaSound, playChatPop } from './soundEffects';
 import {
+  cancelMyJoinRequest,
   ChannelPresenceEntry,
   createServerChannel,
   createServerWithChannels,
   deleteServerChannel,
+  fetchMyJoinRequests,
+  fetchPendingJoinRequests,
   fetchServerRoster,
   fetchUserProfileAndRooms,
   fetchUserServers,
-  joinServerByInvite,
   leaveOrDeleteServer,
+  MyJoinRequestRecord,
+  PendingJoinRequestRecord,
+  regenerateServerInvite,
   removeSavedRoom,
+  requestServerJoin,
+  resolveServerJoinRequest,
   SavedRoomRecord,
   ServerChannelRecord,
   ServerMemberRecord,
   ServerRecord,
   supabase,
   toggleRoomPin,
+  toggleServerApproval,
   updateNickname,
   upsertSavedRoom,
 } from './supabaseClient';
@@ -82,8 +100,38 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '1.7.2';
+const APP_VERSION = '1.8.0';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/MacacoLive/confirm.html';
+const PENDING_LINK_KEY = 'ml_pending_link_v1';
+
+function loadInitialPendingLink(): ParsedMacacoLink | null {
+  const fromUrl = readLinkFromCurrentLocation();
+  if (fromUrl) {
+    try {
+      sessionStorage.setItem(PENDING_LINK_KEY, JSON.stringify(fromUrl));
+    } catch {}
+    return fromUrl;
+  }
+  try {
+    const raw = sessionStorage.getItem(PENDING_LINK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && (parsed.kind === 'server' || parsed.kind === 'room')) {
+      return parsed as ParsedMacacoLink;
+    }
+  } catch {}
+  return null;
+}
+
+function storePendingLink(link: ParsedMacacoLink | null) {
+  try {
+    if (link) {
+      sessionStorage.setItem(PENDING_LINK_KEY, JSON.stringify(link));
+    } else {
+      sessionStorage.removeItem(PENDING_LINK_KEY);
+    }
+  } catch {}
+}
 
 function translateAuthError(raw?: string): string {
   const msg = String(raw || '').trim();
@@ -200,6 +248,13 @@ export function App() {
   );
   const [serverRoster, setServerRoster] = useState<ServerMemberRecord[]>([]);
   const [presenceByKey, setPresenceByKey] = useState<Record<string, ChannelPresenceEntry>>({});
+  const [pendingOwnerRequests, setPendingOwnerRequests] = useState<PendingJoinRequestRecord[]>([]);
+  const [myJoinRequests, setMyJoinRequests] = useState<MyJoinRequestRecord[]>([]);
+  const [processingRequestId, setProcessingRequestId] = useState<string | null>(null);
+  const [pendingLink, setPendingLink] = useState<ParsedMacacoLink | null>(() => loadInitialPendingLink());
+  const [guestLinkInput, setGuestLinkInput] = useState('');
+  const [guestLinkError, setGuestLinkError] = useState('');
+  const [copiedRoomCode, setCopiedRoomCode] = useState<string | null>(null);
 
   // Room & Joining
   const [inRoom, setInRoom] = useState(false);
@@ -288,6 +343,14 @@ export function App() {
   const sidebarOpenRef = useRef(sidebarOpen);
   sidebarOpenRef.current = sidebarOpen;
 
+  const autoJoinChannelRef = useRef<{ serverId: string; channelCode: string } | null>(null);
+  const prevOwnerReqIdsRef = useRef<Set<string> | null>(null);
+  const prevMyPendingServerIdsRef = useRef<Set<string>>(new Set());
+  const serversRef = useRef(servers);
+  serversRef.current = servers;
+  const nicknameRef = useRef(nickname);
+  nicknameRef.current = nickname;
+
   const currentServer = useMemo(
     () => (activeServerId !== 'home' ? servers.find((s) => s.id === activeServerId) ?? null : null),
     [servers, activeServerId]
@@ -298,12 +361,90 @@ export function App() {
     [servers, roomServerId]
   );
 
+  const updatePendingLink = (next: ParsedMacacoLink | null) => {
+    storePendingLink(next);
+    setPendingLink(next);
+  };
+
+  const handleServerApproved = async (approvedServerId: string) => {
+    const all = await fetchUserServers();
+    setServers(all);
+    const srv = all.find((s) => s.id === approvedServerId);
+    if (!srv) return;
+    playChatPop(jokeSoundsMutedRef.current);
+    setActiveServerId(srv.id);
+    localStorage.setItem(ACTIVE_SERVER_KEY, srv.id);
+
+    const targetTarget = autoJoinChannelRef.current;
+    if (targetTarget && targetTarget.serverId === srv.id) {
+      autoJoinChannelRef.current = null;
+      const ch = srv.channels.find((c) => c.room_code === targetTarget.channelCode) || srv.channels[0];
+      if (ch) {
+        await teardownCurrentRoom();
+        await enterRoom(ch.room_code, '', ch.name, srv.id);
+      }
+    }
+  };
+
+  const syncJoinRequests = async (currentUser: User | null) => {
+    if (!currentUser) {
+      setPendingOwnerRequests([]);
+      setMyJoinRequests([]);
+      prevOwnerReqIdsRef.current = null;
+      prevMyPendingServerIdsRef.current = new Set();
+      return;
+    }
+
+    try {
+      const [ownerReqs, myReqs] = await Promise.all([
+        fetchPendingJoinRequests(),
+        fetchMyJoinRequests(),
+      ]);
+
+      // Audible ping when a new friend asks to join one of your servers
+      if (prevOwnerReqIdsRef.current !== null) {
+        const hasNewIncoming = ownerReqs.some((r) => !prevOwnerReqIdsRef.current!.has(r.id));
+        if (hasNewIncoming) {
+          playChatPop(jokeSoundsMutedRef.current);
+        }
+      }
+      prevOwnerReqIdsRef.current = new Set(ownerReqs.map((r) => r.id));
+      setPendingOwnerRequests(ownerReqs);
+
+      // Detect if an outgoing pending request disappeared because the owner approved us
+      const curPendingIds = new Set(
+        myReqs.filter((r) => r.status === 'pending').map((r) => r.server_id)
+      );
+      const rejectedIds = new Set(
+        myReqs.filter((r) => r.status === 'rejected').map((r) => r.server_id)
+      );
+      const disappearedIds = Array.from(prevMyPendingServerIdsRef.current).filter(
+        (sid) => !curPendingIds.has(sid) && !rejectedIds.has(sid)
+      );
+      prevMyPendingServerIdsRef.current = curPendingIds;
+      setMyJoinRequests(myReqs);
+
+      if (disappearedIds.length > 0) {
+        const refreshed = await fetchUserServers();
+        setServers(refreshed);
+        const approvedId = disappearedIds.find((sid) => refreshed.some((s) => s.id === sid));
+        if (approvedId) {
+          await handleServerApproved(approvedId);
+        }
+      }
+    } catch {}
+  };
+
   const syncAccountData = async (currentUser: User | null) => {
     if (!currentUser) {
       setSavedRooms(loadLocalRooms());
       setServers([]);
       setServerRoster([]);
       setPresenceByKey({});
+      setPendingOwnerRequests([]);
+      setMyJoinRequests([]);
+      prevOwnerReqIdsRef.current = null;
+      prevMyPendingServerIdsRef.current = new Set();
       return;
     }
     try {
@@ -327,6 +468,8 @@ export function App() {
       } else {
         setActiveServerId('home');
       }
+
+      await syncJoinRequests(currentUser);
     } catch {}
   };
 
@@ -347,6 +490,65 @@ export function App() {
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  // Realtime + focus sync for join approvals (works both for server owners & waiting requesters)
+  useEffect(() => {
+    if (!user) return;
+
+    const chan = supabase.channel(`join-requests:${user.id}`);
+    chan.on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'server_join_requests',
+      },
+      (payload) => {
+        const nextRow = (payload.new || {}) as {
+          requester_id?: string;
+          server_id?: string;
+          status?: string;
+        };
+        if (
+          payload.eventType === 'UPDATE' &&
+          nextRow.requester_id === user.id &&
+          nextRow.status === 'approved' &&
+          nextRow.server_id
+        ) {
+          void handleServerApproved(nextRow.server_id);
+        }
+        void syncJoinRequests(user);
+      }
+    );
+    chan.subscribe();
+
+    const onFocus = () => void syncJoinRequests(user);
+    window.addEventListener('focus', onFocus);
+
+    const hasOwned = servers.some((s) => s.owner_id === user.id);
+    const hasPendingOut = myJoinRequests.some((r) => r.status === 'pending');
+    const pollTimer =
+      hasOwned || hasPendingOut
+        ? window.setInterval(() => void syncJoinRequests(user), 4500)
+        : null;
+
+    return () => {
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      window.removeEventListener('focus', onFocus);
+      void supabase.removeChannel(chan);
+    };
+  }, [user?.id, servers, myJoinRequests.length]);
+
+  // Process pending link from URL automatically once ready
+  useEffect(() => {
+    if (!pendingLink || !user) return;
+    const target = pendingLink;
+    updatePendingLink(null);
+    clearLocationLinkParams();
+    void processDirectLink(target, user).catch((err: any) => {
+      setJoinError(err?.message || 'Não foi possível abrir esse link.');
+    });
+  }, [user?.id, pendingLink]);
 
   // Load server roster when active server changes
   const watchedPresenceServerId = inRoom && roomServerId ? roomServerId : currentServer?.id || null;
@@ -895,9 +1097,83 @@ export function App() {
     await enterRoom(ch.room_code, '', ch.name, srv.id);
   };
 
-  const handleJoinRoomForm = (e: React.FormEvent) => {
-    e.preventDefault();
-    void enterRoom(roomCode, roomPassword);
+  const processDirectLink = async (parsed: ParsedMacacoLink, activeUser: User | null) => {
+    if (parsed.kind === 'room') {
+      await teardownCurrentRoom();
+      await enterRoom(parsed.roomCode, parsed.roomKey, parsed.roomCode, null);
+      return;
+    }
+
+    if (!activeUser) {
+      updatePendingLink(parsed);
+      setGuestMode(false);
+      localStorage.removeItem('ml_guest');
+      return;
+    }
+
+    setJoinError('');
+    const res = await requestServerJoin(parsed.inviteCode, nicknameRef.current);
+
+    if (res.status === 'already_member' || res.status === 'joined') {
+      const all = await fetchUserServers();
+      setServers(all);
+      const srv = all.find((s) => s.id === res.server_id);
+      if (srv) {
+        handleSelectServer(srv.id);
+        if (parsed.channelCode) {
+          const ch = srv.channels.find((c) => c.room_code === parsed.channelCode) || srv.channels[0];
+          if (ch) {
+            await teardownCurrentRoom();
+            await enterRoom(ch.room_code, '', ch.name, srv.id);
+          }
+        }
+      }
+      return;
+    }
+
+    if (res.status === 'pending') {
+      autoJoinChannelRef.current = parsed.channelCode
+        ? { serverId: res.server_id, channelCode: parsed.channelCode }
+        : null;
+      prevMyPendingServerIdsRef.current.add(res.server_id);
+      await syncJoinRequests(activeUser);
+      return;
+    }
+
+    if (res.status === 'rejected') {
+      await syncJoinRequests(activeUser);
+      throw new Error('Sua entrada neste servidor foi recusada pelo dono.');
+    }
+  };
+
+  const handleJoinDirectLink = async (rawLink: string) => {
+    const parsed = parseMacacoLink(rawLink);
+    if (!parsed) {
+      throw new Error('Link inválido. Cole o link direto de convite ou sala do MacacoLive.');
+    }
+    if (parsed.kind === 'server' && !user) {
+      updatePendingLink(parsed);
+      setGuestMode(false);
+      localStorage.removeItem('ml_guest');
+      setGuestLinkError('');
+      return;
+    }
+    await processDirectLink(parsed, user);
+  };
+
+  const handleCreateQuickRoom = () => {
+    const { roomCode: code, roomKey: key } = generateQuickRoomCreds();
+    const link = buildQuickRoomUrl(code, key);
+    try {
+      void navigator.clipboard
+        ?.writeText(link)
+        .then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 2200);
+        })
+        .catch(() => {});
+    } catch {}
+    void enterRoom(code, key, code, null);
   };
 
   const handleTogglePin = async (room: SavedRoomRecord) => {
@@ -931,11 +1207,39 @@ export function App() {
     handleSelectServer(created.id);
   };
 
-  const handleJoinByInvite = async (inviteCode: string) => {
-    const joined = await joinServerByInvite(inviteCode);
-    const all = await fetchUserServers();
-    setServers(all);
-    handleSelectServer(joined.id);
+  const handleResolveJoinRequest = async (req: PendingJoinRequestRecord, approve: boolean) => {
+    if (processingRequestId) return;
+    setProcessingRequestId(req.id);
+    try {
+      await resolveServerJoinRequest(req.id, approve);
+      setPendingOwnerRequests((prev) => prev.filter((item) => item.id !== req.id));
+      prevOwnerReqIdsRef.current?.delete(req.id);
+      if (approve && (watchedPresenceServerId === req.server_id || currentServer?.id === req.server_id)) {
+        const roster = await fetchServerRoster(req.server_id);
+        setServerRoster(roster);
+      }
+    } finally {
+      setProcessingRequestId(null);
+    }
+  };
+
+  const handleCancelMyRequest = async (requestId: string) => {
+    await cancelMyJoinRequest(requestId);
+    setMyJoinRequests((prev) => prev.filter((r) => r.id !== requestId));
+  };
+
+  const handleToggleApproval = async (srv: ServerRecord) => {
+    const nextVal = await toggleServerApproval(srv.id, !srv.require_approval);
+    setServers((prev) =>
+      prev.map((s) => (s.id === srv.id ? { ...s, require_approval: nextVal } : s))
+    );
+  };
+
+  const handleRegenerateInvite = async (srv: ServerRecord) => {
+    const nextCode = await regenerateServerInvite(srv.id);
+    setServers((prev) =>
+      prev.map((s) => (s.id === srv.id ? { ...s, invite_code: nextCode } : s))
+    );
   };
 
   const handleCreateChannel = async (
@@ -1089,16 +1393,18 @@ export function App() {
 
   const copyInvite = async () => {
     if (roomServer) {
-      await navigator.clipboard.writeText(
-        `Entre no servidor "${roomServer.name}" (#${roomDisplayName}) no MacacoLive!\nCódigo do convite: ${roomServer.invite_code}`
-      );
+      await navigator.clipboard.writeText(buildServerInviteUrl(roomServer.invite_code, roomCode));
     } else {
-      const lines = [`Sala do MacacoLive: ${roomCode.trim()}`];
-      if (roomPassword.trim()) lines.push(`Senha: ${roomPassword.trim()}`);
-      await navigator.clipboard.writeText(lines.join('\n'));
+      await navigator.clipboard.writeText(buildQuickRoomUrl(roomCode, roomPassword));
     }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  const copySavedQuickLink = async (r: SavedRoomRecord) => {
+    await navigator.clipboard.writeText(buildQuickRoomUrl(r.room_code, r.room_password || ''));
+    setCopiedRoomCode(r.room_code);
+    window.setTimeout(() => setCopiedRoomCode((cur) => (cur === r.room_code ? null : cur)), 1800);
   };
 
   const sendReaction = async (emoji: string) => {
@@ -1108,7 +1414,8 @@ export function App() {
 
   /* ---------------- Lobby / Discord Hub ---------------- */
   if (!inRoom) {
-    const showAuthPanel = !user && !guestMode;
+    const showDirectRoomCard = !user && pendingLink?.kind === 'room';
+    const showAuthPanel = !user && !guestMode && !showDirectRoomCard;
 
     return (
       <div className="lobby view-enter">
@@ -1157,13 +1464,17 @@ export function App() {
                   <LogOut size={14} />
                 </button>
               </div>
-            ) : guestMode ? (
+            ) : guestMode || showDirectRoomCard ? (
               <button
                 type="button"
                 className="btn btn-secondary"
                 onClick={() => {
                   setGuestMode(false);
                   localStorage.removeItem('ml_guest');
+                  if (pendingLink?.kind === 'room') {
+                    updatePendingLink(null);
+                    clearLocationLinkParams();
+                  }
                 }}
               >
                 <UserCheck size={14} /> Entrar com conta
@@ -1186,20 +1497,23 @@ export function App() {
               onSelectServer={handleSelectServer}
               serverRoster={serverRoster}
               presenceByKey={presenceByKey}
+              pendingOwnerRequests={pendingOwnerRequests}
+              myJoinRequests={myJoinRequests}
+              processingRequestId={processingRequestId}
               savedRooms={savedRooms}
-              roomCode={roomCode}
-              onRoomCodeChange={setRoomCode}
-              roomPassword={roomPassword}
-              onRoomPasswordChange={setRoomPassword}
-              onRandomRoom={() => setRoomCode(randomRoomName())}
               joining={joining}
               joinError={joinError}
               onJoinChannel={(ch, srv) => void enterRoom(ch.room_code, '', ch.name, srv.id)}
               onJoinQuickRoom={(code, pass, label) => void enterRoom(code, pass, label, null)}
+              onCreateQuickRoom={handleCreateQuickRoom}
+              onJoinDirectLink={handleJoinDirectLink}
+              onResolveJoinRequest={handleResolveJoinRequest}
+              onCancelMyRequest={handleCancelMyRequest}
+              onToggleApproval={handleToggleApproval}
+              onRegenerateInvite={handleRegenerateInvite}
               onTogglePin={(r) => void handleTogglePin(r)}
               onRemoveRoom={(code) => void handleRemoveRoom(code)}
               onCreateServer={handleCreateServer}
-              onJoinByInvite={handleJoinByInvite}
               onCreateChannel={handleCreateChannel}
               onDeleteChannel={handleDeleteChannel}
               onLeaveOrDeleteServer={handleLeaveOrDeleteServer}
@@ -1207,11 +1521,85 @@ export function App() {
             />
           ) : (
             <div className="lobby-grid">
-              {showAuthPanel ? (
+              {showDirectRoomCard && pendingLink?.kind === 'room' ? (
+                <form
+                  className="lobby-card view-enter"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const target = pendingLink;
+                    updatePendingLink(null);
+                    clearLocationLinkParams();
+                    void processDirectLink(target, null).catch((err: any) => {
+                      setJoinError(err?.message || 'Não foi possível entrar pelo link.');
+                    });
+                  }}
+                >
+                  <header className="lobby-head">
+                    <div className="invite-alert-pill" role="status">
+                      <Link2 size={14} /> Link direto de sala pronto
+                    </div>
+                    <h1>Entrar pelo link</h1>
+                    <p>Escolha como quer aparecer na sala e clique para assistir ou conversar.</p>
+                  </header>
+
+                  <div className="lobby-fields">
+                    <label className="field">
+                      <span className="field-label">Seu apelido</span>
+                      <input
+                        className="input"
+                        placeholder="Como a turma te chama"
+                        value={nickname}
+                        onChange={(e) => setNickname(e.target.value)}
+                        maxLength={60}
+                        autoFocus
+                      />
+                    </label>
+                  </div>
+
+                  {joinError && (
+                    <div className="inline-error" role="alert">
+                      <TriangleAlert size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                      <span>{joinError}</span>
+                    </div>
+                  )}
+
+                  <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={joining}>
+                    {joining ? (
+                      <>
+                        <LoaderCircle size={16} className="spin" /> Conectando...
+                      </>
+                    ) : (
+                      'Entrar na sala'
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-block"
+                    onClick={() => {
+                      updatePendingLink(null);
+                      clearLocationLinkParams();
+                      setGuestMode(true);
+                      localStorage.setItem('ml_guest', '1');
+                    }}
+                  >
+                    Abrir outra sala ou servidor
+                  </button>
+                </form>
+              ) : showAuthPanel ? (
                 <form className="lobby-card view-enter" onSubmit={handleAuthSubmit}>
+                  {pendingLink?.kind === 'server' && (
+                    <div className="invite-alert-pill" role="status">
+                      <Link2 size={14} />
+                      <span>
+                        Convite detectado! Entre ou crie sua conta para pedir aprovação ao dono.
+                      </span>
+                    </div>
+                  )}
+
                   <header className="lobby-head">
                     <h1>Sua conta na tropa</h1>
-                    <p>Entre para montar servidores estilo Discord e salvar suas salas.</p>
+                    <p>Entre para montar servidores estilo Discord e aprovar quem entra pelo link.</p>
                   </header>
 
                   <div className="segmented" role="tablist">
@@ -1331,10 +1719,10 @@ export function App() {
                   </button>
                 </form>
               ) : (
-                <form className="lobby-card view-enter" onSubmit={handleJoinRoomForm}>
+                <div className="lobby-card view-enter">
                   <header className="lobby-head">
-                    <h1>Entrar em uma sala</h1>
-                    <p>Crie ou entre numa sala para transmitir tela e som direto aos amigos.</p>
+                    <h1>Sala rápida por link</h1>
+                    <p>Gere um link direto em 1 clique ou cole o link de uma sala ou servidor.</p>
                   </header>
 
                   <div className="lobby-fields">
@@ -1350,65 +1738,67 @@ export function App() {
                       />
                     </label>
 
-                    <div className="field">
-                      <label className="field-label" htmlFor="room">
-                        Sala
-                        <span className="field-hint">Todos entram com o mesmo nome</span>
-                      </label>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-lg btn-block"
+                      disabled={joining}
+                      onClick={handleCreateQuickRoom}
+                    >
+                      {joining ? (
+                        <>
+                          <LoaderCircle size={16} className="spin" /> Criando sala...
+                        </>
+                      ) : (
+                        <>
+                          <Link2 size={16} /> Criar sala e copiar link
+                        </>
+                      )}
+                    </button>
+
+                    <div className="or-sep">
+                      <span>ou entre usando um link recebido</span>
+                    </div>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setGuestLinkError('');
+                        void handleJoinDirectLink(guestLinkInput).catch((err: any) =>
+                          setGuestLinkError(err?.message || 'Link inválido.')
+                        );
+                      }}
+                      className="field"
+                    >
+                      <span className="field-label">Link direto da sala ou servidor</span>
                       <div className="input-row">
                         <input
-                          id="room"
                           className="input"
-                          value={roomCode}
-                          onChange={(e) => setRoomCode(e.target.value)}
-                          maxLength={48}
-                          required
+                          placeholder="https://marcosvino.github.io/MacacoLive/app/?..."
+                          value={guestLinkInput}
+                          onChange={(e) => {
+                            setGuestLinkInput(e.target.value);
+                            if (guestLinkError) setGuestLinkError('');
+                          }}
                         />
                         <button
-                          type="button"
-                          className="btn btn-secondary btn-icon"
-                          style={{ width: 40, height: 40 }}
-                          title="Sortear outro nome"
-                          aria-label="Sortear outro nome de sala"
-                          onClick={() => setRoomCode(randomRoomName())}
+                          type="submit"
+                          className="btn btn-secondary"
+                          style={{ height: 40, padding: '0 14px', flexShrink: 0 }}
+                          disabled={joining || !guestLinkInput.trim()}
                         >
-                          <Shuffle size={16} />
+                          Entrar
                         </button>
                       </div>
-                    </div>
-
-                    <label className="field">
-                      <span className="field-label">
-                        Senha
-                        <span className="field-hint">Opcional</span>
-                      </span>
-                      <input
-                        type="password"
-                        className="input"
-                        placeholder="Sem senha, entra quem souber o nome"
-                        value={roomPassword}
-                        onChange={(e) => setRoomPassword(e.target.value)}
-                      />
-                    </label>
+                    </form>
                   </div>
 
-                  {joinError && (
+                  {(joinError || guestLinkError) && (
                     <div className="inline-error" role="alert">
                       <TriangleAlert size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-                      <span>{joinError}</span>
+                      <span>{guestLinkError || joinError}</span>
                     </div>
                   )}
-
-                  <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={joining}>
-                    {joining ? (
-                      <>
-                        <LoaderCircle size={16} className="spin" /> Conectando
-                      </>
-                    ) : (
-                      'Entrar na sala'
-                    )}
-                  </button>
-                </form>
+                </div>
               )}
 
               <section className="lobby-card">
@@ -1417,12 +1807,12 @@ export function App() {
                     <h2>Suas salas</h2>
                     <span className="field-hint num">Salvo neste PC</span>
                   </div>
-                  <p>Entre na sua conta para sincronizar servidores e salas em qualquer PC.</p>
+                  <p>Entre na sua conta para sincronizar servidores e aprovar entradas pelo link.</p>
                 </header>
 
                 {savedRooms.length === 0 ? (
                   <div className="empty-note">
-                    Nenhuma sala salva ainda. Assim que você entrar em uma sala, ela fica aqui no seu histórico.
+                    Nenhuma sala salva ainda. Crie uma sala com link direto ao lado e ela aparece aqui no histórico.
                   </div>
                 ) : (
                   <div className="saved-rooms-list">
@@ -1449,6 +1839,20 @@ export function App() {
                         </button>
 
                         <div className="room-item-actions">
+                          <button
+                            type="button"
+                            className="btn btn-icon"
+                            style={{ width: 30, height: 30 }}
+                            onClick={() => void copySavedQuickLink(r)}
+                            title="Copiar link direto"
+                            aria-label="Copiar link direto"
+                          >
+                            {copiedRoomCode === r.room_code ? (
+                              <Check size={14} color="var(--leaf)" />
+                            ) : (
+                              <Link2 size={14} />
+                            )}
+                          </button>
                           <button
                             type="button"
                             className="btn btn-icon"
@@ -1482,7 +1886,7 @@ export function App() {
                 {showAuthPanel && (
                   <div className="lobby-fields" style={{ paddingTop: 8, borderTop: '1px solid var(--line)' }}>
                     <span className="field-hint">
-                      Quer só entrar rápido? Clique em <strong>Continuar sem conta</strong> ao lado ou escolha uma sala salva acima.
+                      Quer só criar ou abrir uma sala rápida? Clique em <strong>Continuar sem conta</strong> ao lado.
                     </span>
                   </div>
                 )}
@@ -1617,14 +2021,32 @@ export function App() {
             <span>{shareError}</span>
           </div>
         )}
-        {canShareScreen && (
-          <button type="button" className="btn btn-primary btn-lg" onClick={() => setShareModalOpen(true)}>
-            <MonitorUp size={16} /> Transmitir tela
+        <div className="stage-actions" style={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+          {canShareScreen && (
+            <button type="button" className="btn btn-primary btn-lg" onClick={() => setShareModalOpen(true)}>
+              <MonitorUp size={16} /> Transmitir tela
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary btn-lg" onClick={() => void copyInvite()}>
+            {copied ? (
+              <>
+                <Check size={16} color="var(--leaf)" /> Link copiado!
+              </>
+            ) : (
+              <>
+                <Link2 size={16} /> Copiar link direto
+              </>
+            )}
           </button>
-        )}
+        </div>
       </div>
     );
   };
+
+  const activeApprovalPrompt =
+    user && pendingOwnerRequests.length > 0
+      ? pendingOwnerRequests.find((r) => r.server_id === roomServer?.id) || pendingOwnerRequests[0]
+      : null;
 
   return (
     <div
@@ -1660,10 +2082,10 @@ export function App() {
             className="btn btn-icon"
             style={{ width: 28, height: 28 }}
             onClick={copyInvite}
-            title={roomServer ? 'Copiar convite do servidor' : 'Copiar convite da sala'}
-            aria-label="Copiar convite"
+            title={roomServer ? 'Copiar link de convite do servidor' : 'Copiar link direto da sala'}
+            aria-label="Copiar link de convite"
           >
-            {copied ? <Check size={14} color="var(--leaf)" /> : <Copy size={14} />}
+            {copied ? <Check size={14} color="var(--leaf)" /> : <Link2 size={14} />}
           </button>
         </div>
 
@@ -1800,6 +2222,39 @@ export function App() {
       {updateError && (
         <div className="banner" role="alert">
           <TriangleAlert size={14} /> {updateError}
+        </div>
+      )}
+
+      {activeApprovalPrompt && !chromeHidden && (
+        <div className="banner banner-approval" role="status" aria-live="polite">
+          <div className="banner-approval-info">
+            <Clock size={14} color="var(--banana)" style={{ flexShrink: 0 }} />
+            <span>
+              <strong>{activeApprovalPrompt.requester_nickname}</strong> pediu para entrar em{' '}
+              <strong>{activeApprovalPrompt.server_name}</strong>
+              {pendingOwnerRequests.length > 1 ? ` (+${pendingOwnerRequests.length - 1})` : ''}
+            </span>
+          </div>
+          <div className="banner-approval-actions">
+            <button
+              type="button"
+              className="btn btn-approve"
+              disabled={processingRequestId === activeApprovalPrompt.id}
+              onClick={() => void handleResolveJoinRequest(activeApprovalPrompt, true)}
+            >
+              <Check size={13} /> Aprovar
+            </button>
+            <button
+              type="button"
+              className="btn btn-icon btn-reject"
+              disabled={processingRequestId === activeApprovalPrompt.id}
+              onClick={() => void handleResolveJoinRequest(activeApprovalPrompt, false)}
+              title="Recusar entrada"
+              aria-label="Recusar entrada"
+            >
+              <X size={14} />
+            </button>
+          </div>
         </div>
       )}
 
@@ -2045,7 +2500,7 @@ export function App() {
 
                   {peers.length === 0 && (
                     <p className="empty-note">
-                      Só você por aqui. Copie o convite ali em cima para chamar a turma.
+                      Só você por aqui. Copie o link direto ali em cima para chamar a turma.
                     </p>
                   )}
                   {streamingPeers.length > 1 && (

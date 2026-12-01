@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import {
   Check,
+  Clock,
   Compass,
-  Copy,
   Film,
   Gamepad2,
   Hash,
   Home,
+  Link2,
+  LoaderCircle,
   Lock,
   LogOut,
   MonitorPlay,
@@ -15,14 +17,20 @@ import {
   PinOff,
   Plus,
   Radio,
-  Shuffle,
+  RefreshCw,
+  ShieldCheck,
+  ShieldOff,
   Trash2,
   TriangleAlert,
   UserCheck,
   Users,
+  X,
 } from 'lucide-react';
+import { buildQuickRoomUrl, buildServerInviteUrl } from '../links';
 import {
   ChannelPresenceEntry,
+  MyJoinRequestRecord,
+  PendingJoinRequestRecord,
   SavedRoomRecord,
   ServerChannelRecord,
   ServerMemberRecord,
@@ -38,20 +46,23 @@ interface ServerLobbyProps {
   onSelectServer: (id: string) => void;
   serverRoster: ServerMemberRecord[];
   presenceByKey: Record<string, ChannelPresenceEntry>;
+  pendingOwnerRequests: PendingJoinRequestRecord[];
+  myJoinRequests: MyJoinRequestRecord[];
+  processingRequestId: string | null;
   savedRooms: SavedRoomRecord[];
-  roomCode: string;
-  onRoomCodeChange: (code: string) => void;
-  roomPassword: string;
-  onRoomPasswordChange: (pass: string) => void;
-  onRandomRoom: () => void;
   joining: boolean;
   joinError: string;
   onJoinChannel: (ch: ServerChannelRecord, server: ServerRecord) => void;
   onJoinQuickRoom: (code: string, pass: string, label?: string) => void;
+  onCreateQuickRoom: () => void;
+  onJoinDirectLink: (rawLink: string) => Promise<void>;
+  onResolveJoinRequest: (req: PendingJoinRequestRecord, approve: boolean) => Promise<void>;
+  onCancelMyRequest: (requestId: string) => Promise<void>;
+  onToggleApproval: (server: ServerRecord) => Promise<void>;
+  onRegenerateInvite: (server: ServerRecord) => Promise<void>;
   onTogglePin: (room: SavedRoomRecord) => void;
   onRemoveRoom: (roomCode: string) => void;
   onCreateServer: (name: string, accentColor: string) => Promise<void>;
-  onJoinByInvite: (inviteCode: string) => Promise<void>;
   onCreateChannel: (
     serverId: string,
     name: string,
@@ -86,20 +97,23 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
   onSelectServer,
   serverRoster,
   presenceByKey,
+  pendingOwnerRequests,
+  myJoinRequests,
+  processingRequestId,
   savedRooms,
-  roomCode,
-  onRoomCodeChange,
-  roomPassword,
-  onRoomPasswordChange,
-  onRandomRoom,
   joining,
   joinError,
   onJoinChannel,
   onJoinQuickRoom,
+  onCreateQuickRoom,
+  onJoinDirectLink,
+  onResolveJoinRequest,
+  onCancelMyRequest,
+  onToggleApproval,
+  onRegenerateInvite,
   onTogglePin,
   onRemoveRoom,
   onCreateServer,
-  onJoinByInvite,
   onCreateChannel,
   onDeleteChannel,
   onLeaveOrDeleteServer,
@@ -109,16 +123,24 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
   const [newServerName, setNewServerName] = useState('');
   const [newServerColor, setNewServerColor] = useState(SERVER_COLORS[0]);
   const [inviteInput, setInviteInput] = useState('');
+  const [quickLinkInput, setQuickLinkInput] = useState('');
+  const [quickLinkError, setQuickLinkError] = useState('');
+  const [quickLinkBusy, setQuickLinkBusy] = useState(false);
   const [newChannelName, setNewChannelName] = useState('');
   const [newChannelKind, setNewChannelKind] = useState<'stream' | 'game' | 'movie'>('stream');
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState('');
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [copiedRoomCode, setCopiedRoomCode] = useState<string | null>(null);
+  const [regenBusy, setRegenBusy] = useState(false);
 
   const activeServer =
     activeServerId !== 'home' ? servers.find((s) => s.id === activeServerId) ?? null : null;
 
   const onlineEntries = Object.values(presenceByKey);
+  const activeServerPending = activeServer
+    ? pendingOwnerRequests.filter((r) => r.server_id === activeServer.id)
+    : [];
 
   const submitCreateServer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -142,13 +164,28 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
     setModalBusy(true);
     setModalError('');
     try {
-      await onJoinByInvite(inviteInput);
+      await onJoinDirectLink(inviteInput);
       setInviteInput('');
       setModalMode('none');
     } catch (err: any) {
-      setModalError(err?.message || 'Convite não encontrado.');
+      setModalError(err?.message || 'Link inválido ou expirado.');
     } finally {
       setModalBusy(false);
+    }
+  };
+
+  const submitHomeLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickLinkInput.trim() || quickLinkBusy || joining) return;
+    setQuickLinkBusy(true);
+    setQuickLinkError('');
+    try {
+      await onJoinDirectLink(quickLinkInput);
+      setQuickLinkInput('');
+    } catch (err: any) {
+      setQuickLinkError(err?.message || 'Cole um link válido do MacacoLive.');
+    } finally {
+      setQuickLinkBusy(false);
     }
   };
 
@@ -169,10 +206,17 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
   };
 
   const copyServerInvite = async (srv: ServerRecord) => {
-    const txt = `Entre no servidor "${srv.name}" no MacacoLive!\nCódigo de convite: ${srv.invite_code}`;
-    await navigator.clipboard.writeText(txt);
+    const link = buildServerInviteUrl(srv.invite_code);
+    await navigator.clipboard.writeText(link);
     setCopiedInvite(true);
     window.setTimeout(() => setCopiedInvite(false), 1800);
+  };
+
+  const copySavedRoomLink = async (r: SavedRoomRecord) => {
+    const link = buildQuickRoomUrl(r.room_code, r.room_password || '');
+    await navigator.clipboard.writeText(link);
+    setCopiedRoomCode(r.room_code);
+    window.setTimeout(() => setCopiedRoomCode((cur) => (cur === r.room_code ? null : cur)), 1800);
   };
 
   return (
@@ -183,8 +227,8 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
           type="button"
           className={`srv-pill ${activeServer === null ? 'active' : ''}`}
           onClick={() => onSelectServer('home')}
-          title="Início e salas avulsas"
-          aria-label="Início e salas avulsas"
+          title="Início e sala por link"
+          aria-label="Início e sala por link"
         >
           <Home size={19} />
         </button>
@@ -194,6 +238,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
         <div className="srv-list">
           {servers.map((srv) => {
             const isActive = activeServer?.id === srv.id;
+            const pendingCount = pendingOwnerRequests.filter((r) => r.server_id === srv.id).length;
             return (
               <button
                 key={srv.id}
@@ -201,10 +246,19 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                 className={`srv-pill ${isActive ? 'active' : ''}`}
                 style={{ '--srv-color': srv.accent_color } as React.CSSProperties}
                 onClick={() => onSelectServer(srv.id)}
-                title={srv.name}
+                title={
+                  pendingCount > 0
+                    ? `${srv.name} (${pendingCount} aguardando aprovação)`
+                    : srv.name
+                }
                 aria-label={srv.name}
               >
                 <span>{serverInitials(srv.name)}</span>
+                {pendingCount > 0 && (
+                  <span className="srv-badge num" aria-label={`${pendingCount} pedidos pendentes`}>
+                    {pendingCount > 9 ? '9+' : pendingCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -232,12 +286,49 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
             setModalError('');
             setModalMode('join-invite');
           }}
-          title="Entrar com código de convite"
-          aria-label="Entrar com código de convite"
+          title="Entrar por link direto"
+          aria-label="Entrar por link direto"
         >
           <Compass size={18} />
         </button>
       </nav>
+
+      {/* Main Column: Optional Pending Outgoing Requests + Server/Home */}
+      <div className="discord-main">
+        {myJoinRequests.length > 0 && (
+          <div className="outgoing-requests-stack" aria-live="polite">
+            {myJoinRequests.map((req) => (
+              <div
+                key={req.id}
+                className={`outgoing-req-card ${req.status === 'rejected' ? 'rejected' : ''}`}
+              >
+                <span
+                  className="server-color-dot"
+                  style={{ background: req.accent_color || 'var(--banana)' }}
+                />
+                <div className="outgoing-req-text">
+                  <strong>{req.server_name}</strong>
+                  <span>
+                    {req.status === 'pending'
+                      ? 'Pedido enviado pelo link · Aguardando o dono aprovar...'
+                      : 'O dono recusou sua entrada neste servidor.'}
+                  </span>
+                </div>
+                {req.status === 'pending' && (
+                  <LoaderCircle size={15} className="spin" color="var(--banana)" />
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ height: 30, padding: '0 10px', fontSize: 12 }}
+                  onClick={() => void onCancelMyRequest(req.id)}
+                >
+                  {req.status === 'pending' ? 'Cancelar' : 'Fechar'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
 
       {/* Main Discord content: either Selected Server or Home Quick Rooms */}
       {activeServer ? (
@@ -252,25 +343,73 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                 />
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <h1 className="truncate">{activeServer.name}</h1>
-                  <span className="field-hint num">Convite: {activeServer.invite_code}</span>
+                  <span className="field-hint">
+                    {activeServer.require_approval
+                      ? 'Link protegido · Dono aprova quem entra'
+                      : 'Link aberto · Entrada direta no servidor'}
+                  </span>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ height: 32, padding: '0 10px', fontSize: 12 }}
-                  onClick={() => void copyServerInvite(activeServer)}
-                  title="Copiar código de convite"
-                >
-                  {copiedInvite ? (
+                <div className="server-head-actions">
+                  {activeServer.owner_id === user.id && (
                     <>
-                      <Check size={13} color="var(--leaf)" /> Copiado
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={13} /> Convidar
+                      <button
+                        type="button"
+                        className={`btn btn-secondary approval-toggle-btn ${activeServer.require_approval ? 'is-on' : ''}`}
+                        onClick={() => void onToggleApproval(activeServer)}
+                        title={
+                          activeServer.require_approval
+                            ? 'Clique para permitir entrada direta pelo link'
+                            : 'Clique para exigir aprovação do dono nos links'
+                        }
+                      >
+                        {activeServer.require_approval ? (
+                          <>
+                            <ShieldCheck size={13} color="var(--banana)" /> Aprovar entrada
+                          </>
+                        ) : (
+                          <>
+                            <ShieldOff size={13} /> Link aberto
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-icon"
+                        style={{ width: 32, height: 32 }}
+                        disabled={regenBusy}
+                        onClick={async () => {
+                          setRegenBusy(true);
+                          try {
+                            await onRegenerateInvite(activeServer);
+                          } finally {
+                            setRegenBusy(false);
+                          }
+                        }}
+                        title="Gerar um novo link de convite (invalida o anterior)"
+                        aria-label="Gerar novo link de convite"
+                      >
+                        <RefreshCw size={13} className={regenBusy ? 'spin' : ''} />
+                      </button>
                     </>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ height: 32, padding: '0 11px', fontSize: 12 }}
+                    onClick={() => void copyServerInvite(activeServer)}
+                    title="Copiar link direto do servidor"
+                  >
+                    {copiedInvite ? (
+                      <>
+                        <Check size={13} /> Link copiado
+                      </>
+                    ) : (
+                      <>
+                        <Link2 size={13} /> Copiar link
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div className="server-subbar">
@@ -385,6 +524,54 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
 
           {/* Roster / Online Members panel */}
           <aside className="roster-panel">
+            {activeServer.owner_id === user.id && activeServerPending.length > 0 && (
+              <div className="pending-box" aria-live="polite">
+                <div className="pending-box-head">
+                  <span>
+                    <Clock size={13} color="var(--banana)" /> Pedidos pelo link
+                  </span>
+                  <span className="pending-count num">{activeServerPending.length}</span>
+                </div>
+                <div className="pending-list">
+                  {activeServerPending.map((req) => {
+                    const busy = processingRequestId === req.id;
+                    return (
+                      <div key={req.id} className="pending-item">
+                        <span className="avatar" style={{ width: 28, height: 28, fontSize: 11 }}>
+                          {serverInitials(req.requester_nickname)}
+                        </span>
+                        <div className="person-text">
+                          <span className="person-name truncate">{req.requester_nickname}</span>
+                          <span className="person-sub">Pediu entrada pelo link</span>
+                        </div>
+                        <div className="pending-actions">
+                          <button
+                            type="button"
+                            className="btn btn-approve"
+                            disabled={busy}
+                            onClick={() => void onResolveJoinRequest(req, true)}
+                            title="Aprovar entrada"
+                          >
+                            <Check size={13} /> Aprovar
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-icon btn-reject"
+                            disabled={busy}
+                            onClick={() => void onResolveJoinRequest(req, false)}
+                            title="Recusar entrada"
+                            aria-label={`Recusar ${req.requester_nickname}`}
+                          >
+                            <X size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <header className="lobby-head" style={{ marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <h2 style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -430,22 +617,16 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
         </div>
       ) : (
         <div className="lobby-grid" style={{ flex: 1 }}>
-          {/* Home: Quick Join Room + Saved Rooms */}
-          <form
-            className="lobby-card view-enter"
-            onSubmit={(e) => {
-              e.preventDefault();
-              onJoinQuickRoom(roomCode, roomPassword);
-            }}
-          >
+          {/* Home: Direct Link Quick Room + Join by Link */}
+          <div className="lobby-card view-enter">
             <header className="lobby-head">
               <h1>
-                {servers.length === 0 ? 'Crie um servidor ou entre em sala' : 'Sala avulsa'}
+                {servers.length === 0 ? 'Crie um servidor ou sala por link' : 'Sala rápida por link'}
               </h1>
               <p>
                 {servers.length === 0
-                  ? 'Monte um servidor estilo Discord com canais fixos pro seu grupo, ou entre direto numa sala avulsa.'
-                  : 'Quer transmitir rápido fora de um servidor? Entre em qualquer sala abaixo.'}
+                  ? 'Monte um servidor estilo Discord com aprovação pelo dono, ou gere um link direto de sala.'
+                  : 'Crie uma sala instantânea com link pronto ou cole um link que você recebeu.'}
               </p>
             </header>
 
@@ -469,7 +650,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                     setModalMode('join-invite');
                   }}
                 >
-                  <Compass size={15} /> Tenho um convite
+                  <Link2 size={15} /> Tenho um link
                 </button>
               </div>
             )}
@@ -486,59 +667,58 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                 />
               </label>
 
-              <div className="field">
-                <label className="field-label" htmlFor="quick-room">
-                  Sala avulsa
-                  <span className="field-hint">Todos entram com o mesmo nome</span>
-                </label>
+              <button
+                type="button"
+                className="btn btn-primary btn-lg btn-block"
+                disabled={joining}
+                onClick={onCreateQuickRoom}
+              >
+                {joining ? (
+                  <>
+                    <LoaderCircle size={16} className="spin" /> Criando sala...
+                  </>
+                ) : (
+                  <>
+                    <Link2 size={16} /> Criar sala e copiar link
+                  </>
+                )}
+              </button>
+
+              <div className="or-sep">
+                <span>ou entre usando um link recebido</span>
+              </div>
+
+              <form onSubmit={(e) => void submitHomeLink(e)} className="field">
+                <span className="field-label">Link direto da sala ou servidor</span>
                 <div className="input-row">
                   <input
-                    id="quick-room"
                     className="input"
-                    value={roomCode}
-                    onChange={(e) => onRoomCodeChange(e.target.value)}
-                    maxLength={48}
-                    required
+                    placeholder="https://marcosvino.github.io/MacacoLive/app/?..."
+                    value={quickLinkInput}
+                    onChange={(e) => {
+                      setQuickLinkInput(e.target.value);
+                      if (quickLinkError) setQuickLinkError('');
+                    }}
                   />
                   <button
-                    type="button"
-                    className="btn btn-secondary btn-icon"
-                    style={{ width: 40, height: 40 }}
-                    title="Sortear outro nome"
-                    aria-label="Sortear outro nome de sala"
-                    onClick={onRandomRoom}
+                    type="submit"
+                    className="btn btn-secondary"
+                    style={{ height: 40, padding: '0 14px', flexShrink: 0 }}
+                    disabled={quickLinkBusy || joining || !quickLinkInput.trim()}
                   >
-                    <Shuffle size={16} />
+                    {quickLinkBusy ? <LoaderCircle size={15} className="spin" /> : 'Entrar'}
                   </button>
                 </div>
-              </div>
-
-              <label className="field">
-                <span className="field-label">
-                  Senha
-                  <span className="field-hint">Opcional</span>
-                </span>
-                <input
-                  type="password"
-                  className="input"
-                  placeholder="Sem senha, entra quem souber o nome"
-                  value={roomPassword}
-                  onChange={(e) => onRoomPasswordChange(e.target.value)}
-                />
-              </label>
+              </form>
             </div>
 
-            {joinError && (
+            {(joinError || quickLinkError) && (
               <div className="inline-error" role="alert">
                 <TriangleAlert size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-                <span>{joinError}</span>
+                <span>{quickLinkError || joinError}</span>
               </div>
             )}
-
-            <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={joining}>
-              {joining ? 'Conectando...' : 'Entrar na sala avulsa'}
-            </button>
-          </form>
+          </div>
 
           <section className="lobby-card">
             <header className="lobby-head">
@@ -548,12 +728,12 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                   <UserCheck size={12} style={{ verticalAlign: -2 }} /> Sincronizado
                 </span>
               </div>
-              <p>Salas avulsas que você acessou recentemente.</p>
+              <p>Salas por link que você acessou recentemente.</p>
             </header>
 
             {savedRooms.length === 0 ? (
               <div className="empty-note">
-                Nenhuma sala avulsa salva ainda. Você também pode clicar no <strong>+</strong> na barra à esquerda para montar seu servidor estilo Discord.
+                Nenhuma sala rápida salva ainda. Você também pode clicar no <strong>+</strong> na barra à esquerda para montar seu servidor estilo Discord.
               </div>
             ) : (
               <div className="saved-rooms-list">
@@ -581,6 +761,20 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                     </button>
 
                     <div className="room-item-actions">
+                      <button
+                        type="button"
+                        className="btn btn-icon"
+                        style={{ width: 30, height: 30 }}
+                        onClick={() => void copySavedRoomLink(r)}
+                        title="Copiar link direto desta sala"
+                        aria-label="Copiar link direto desta sala"
+                      >
+                        {copiedRoomCode === r.room_code ? (
+                          <Check size={14} color="var(--leaf)" />
+                        ) : (
+                          <Link2 size={14} />
+                        )}
+                      </button>
                       <button
                         type="button"
                         className="btn btn-icon"
@@ -613,6 +807,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
           </section>
         </div>
       )}
+      </div>
 
       {/* Lightweight Modals: Create Server / Join Invite / Create Channel */}
       {modalMode !== 'none' && (
@@ -627,7 +822,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
               <form onSubmit={(e) => void submitCreateServer(e)} className="modal-body">
                 <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18 }}>Criar servidor</h2>
                 <p className="field-hint">
-                  Já nasce com os canais Sala Principal, Jogos e Cinema + código de convite.
+                  Nasce com canais Sala Principal, Jogos e Cinema + link direto com aprovação pelo dono.
                 </p>
                 <label className="field">
                   <span className="field-label">Nome do servidor</span>
@@ -675,19 +870,18 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
             {modalMode === 'join-invite' && (
               <form onSubmit={(e) => void submitJoinInvite(e)} className="modal-body">
                 <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18 }}>
-                  Entrar por convite
+                  Entrar por link
                 </h2>
                 <p className="field-hint">
-                  Cole o código de convite que seu amigo copiou do servidor dele.
+                  Cole o link direto de um servidor (ou sala) enviado pelo seu amigo. O dono do servidor aprova na hora.
                 </p>
                 <label className="field">
-                  <span className="field-label">Código do convite</span>
+                  <span className="field-label">Link direto ou convite</span>
                   <input
                     className="input"
-                    placeholder="Ex: A1B2C3D4"
+                    placeholder="https://marcosvino.github.io/MacacoLive/app/?..."
                     value={inviteInput}
-                    onChange={(e) => setInviteInput(e.target.value.toUpperCase())}
-                    maxLength={24}
+                    onChange={(e) => setInviteInput(e.target.value)}
                     autoFocus
                     required
                   />
@@ -698,7 +892,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                     Cancelar
                   </button>
                   <button type="submit" className="btn btn-primary" disabled={modalBusy}>
-                    {modalBusy ? 'Entrando...' : 'Entrar no servidor'}
+                    {modalBusy ? 'Enviando...' : 'Entrar pelo link'}
                   </button>
                 </div>
               </form>
