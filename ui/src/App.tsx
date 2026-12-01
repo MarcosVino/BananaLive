@@ -82,8 +82,29 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/MacacoLive/confirm.html';
+
+function translateAuthError(raw?: string): string {
+  const msg = String(raw || '').trim();
+  const low = msg.toLowerCase();
+  if (low.includes('invalid login credentials')) {
+    return 'E-mail ou senha incorretos.';
+  }
+  if (low.includes('email not confirmed')) {
+    return 'Confirme seu e-mail antes de entrar.';
+  }
+  if (low.includes('user already registered')) {
+    return 'Esse e-mail já está cadastrado.';
+  }
+  if (low.includes('password should be at least')) {
+    return 'A senha precisa ter pelo menos 6 caracteres.';
+  }
+  if (low.includes('rate limit')) {
+    return 'Muitas tentativas seguidas. Aguarde um instante e tente de novo.';
+  }
+  return msg || 'Não foi possível autenticar.';
+}
 
 interface FloatingReaction {
   id: string;
@@ -214,9 +235,15 @@ export function App() {
 
   const [volumePct, setVolumePct] = useState(100);
   const [muted, setMuted] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [jokeSoundsMuted, setJokeSoundsMuted] = useState(
     () => localStorage.getItem(MUTE_SFX_KEY) === '1'
   );
+
+  const canShareScreen =
+    nativeBridge.isDesktopApp ||
+    (typeof navigator !== 'undefined' &&
+      Boolean(navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices));
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<'people' | 'quality'>('people');
@@ -469,7 +496,10 @@ export function App() {
     const el = videoRef.current;
     if (!el) return;
     el.srcObject = displayStream;
-    if (!displayStream) return;
+    if (!displayStream) {
+      setAutoplayBlocked(false);
+      return;
+    }
 
     if (remoteStream) {
       el.muted = muted;
@@ -477,8 +507,33 @@ export function App() {
     } else {
       el.muted = true;
     }
-    el.play().catch(() => {});
+    el.play()
+      .then(() => {
+        setAutoplayBlocked(false);
+      })
+      .catch(() => {
+        if (remoteStream) {
+          el.muted = true;
+          el.play().catch(() => {});
+          setAutoplayBlocked(true);
+        }
+      });
   }, [displayStream, remoteStream]);
+
+  const unlockMobileAudio = () => {
+    const el = videoRef.current;
+    setMuted(false);
+    setAutoplayBlocked(false);
+    if (el) {
+      el.muted = false;
+      el.volume = Math.min(1, volumePct / 100);
+      el.play().catch(() => {});
+    }
+    if (gainCtxRef.current && gainCtxRef.current.state === 'suspended') {
+      void gainCtxRef.current.resume().catch(() => {});
+    }
+    playChatPop(true);
+  };
 
   useEffect(() => {
     const el = videoRef.current;
@@ -676,7 +731,29 @@ export function App() {
         localStorage.removeItem('ml_guest');
       }
     } catch (err: any) {
-      setAuthError(err?.message || 'Não foi possível autenticar.');
+      setAuthError(translateAuthError(err?.message));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    const email = authEmail.trim();
+    setAuthError('');
+    setAuthSuccess('');
+    if (!email) {
+      setAuthError('Digite o seu e-mail acima primeiro para receber o link.');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: CONFIRM_REDIRECT_URL,
+      });
+      if (error) throw error;
+      setAuthSuccess('Link de recuperação enviado! Confira sua caixa de entrada.');
+    } catch (err: any) {
+      setAuthError(translateAuthError(err?.message));
     } finally {
       setAuthLoading(false);
     }
@@ -976,7 +1053,7 @@ export function App() {
     const next = typeof force === 'boolean' ? force : !isFullscreen;
     setIsFullscreen(next);
     if (next) setSidebarOpen(false);
-    await nativeBridge.setFullscreen(next);
+    await nativeBridge.setFullscreen(next, videoRef.current);
   };
 
   const toggleAlwaysOnTop = async () => {
@@ -1190,8 +1267,20 @@ export function App() {
                       />
                     </label>
 
-                    <label className="field">
-                      <span className="field-label">Senha</span>
+                    <div className="field">
+                      <span className="field-label">
+                        Senha
+                        {authTab === 'login' && (
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={() => void handleForgotPassword()}
+                            disabled={authLoading}
+                          >
+                            Esqueci minha senha
+                          </button>
+                        )}
+                      </span>
                       <input
                         type="password"
                         className="input"
@@ -1201,7 +1290,7 @@ export function App() {
                         minLength={6}
                         required
                       />
-                    </label>
+                    </div>
                   </div>
 
                   {authError && (
@@ -1517,23 +1606,29 @@ export function App() {
           <Tv size={22} />
         </div>
         <h2>Ninguém está transmitindo</h2>
-        <p>Quando alguém começar, a tela aparece aqui sozinha.</p>
+        <p>
+          {canShareScreen
+            ? 'Quando alguém começar, a tela aparece aqui sozinha.'
+            : 'Modo espectador no celular. Assim que alguém transmitir do PC, o vídeo e o som aparecem aqui.'}
+        </p>
         {shareError && (
           <div className="inline-error" role="alert" style={{ textAlign: 'left' }}>
             <TriangleAlert size={16} style={{ flexShrink: 0, marginTop: 1 }} />
             <span>{shareError}</span>
           </div>
         )}
-        <button type="button" className="btn btn-primary btn-lg" onClick={() => setShareModalOpen(true)}>
-          <MonitorUp size={16} /> Transmitir tela
-        </button>
+        {canShareScreen && (
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => setShareModalOpen(true)}>
+            <MonitorUp size={16} /> Transmitir tela
+          </button>
+        )}
       </div>
     );
   };
 
   return (
     <div
-      className={`room view-enter ${chromeHidden ? 'chrome-hidden cursor-hidden' : ''}`}
+      className={`room view-enter ${chromeHidden ? 'chrome-hidden cursor-hidden' : ''} ${!sidebarOpen ? 'no-sidebar' : ''}`}
       onMouseMove={handleMouseMove}
     >
       <header className="topbar">
@@ -1634,14 +1729,14 @@ export function App() {
             onClick={() => void throwBanana()}
             title="Tacar banana na tela de todo mundo (Atalho: B)"
           >
-            <BananaIcon size={15} /> Tacar banana
+            <BananaIcon size={15} /> <span className="topbar-banana-text">Tacar banana</span>
           </button>
 
           {localStream ? (
             <button type="button" className="btn btn-danger" onClick={handleStopShare}>
               <Square size={13} /> Parar
             </button>
-          ) : (displayStream || watchTarget) ? (
+          ) : (canShareScreen && (displayStream || watchTarget)) ? (
             <button type="button" className="btn btn-primary" onClick={() => setShareModalOpen(true)}>
               <MonitorUp size={15} /> Transmitir
             </button>
@@ -1756,6 +1851,12 @@ export function App() {
           {/* Cartoon Banana Flight + Splat Overlay (visible for BOTH broadcaster & viewers) */}
           <BananaOverlay bananas={bananas} latestThrow={latestBanana} />
 
+          {autoplayBlocked && remoteStream && (
+            <button type="button" className="audio-unlock-pill" onClick={unlockMobileAudio}>
+              <Volume2 size={16} /> Toque para ativar o som
+            </button>
+          )}
+
           <div className="reactions" aria-live="polite">
             {reactions.map((r) => (
               <div key={r.id} className="reaction-toast">
@@ -1865,34 +1966,36 @@ export function App() {
 
         {sidebarOpen && (
           <aside className="sidebar">
-            <div className="side-section" style={{ paddingBottom: 10 }}>
-              <div className="segmented" role="tablist">
-                <button
-                  type="button"
-                  className="seg"
-                  aria-pressed={sidebarTab === 'people'}
-                  onClick={() => {
-                    setSidebarTab('people');
-                    setUnreadChat(false);
-                  }}
-                >
-                  <MessageSquare size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
-                  Sala &amp; Chat
-                  {unreadChat && <span className="tab-dot" />}
-                </button>
-                <button
-                  type="button"
-                  className="seg"
-                  aria-pressed={sidebarTab === 'quality'}
-                  onClick={() => setSidebarTab('quality')}
-                >
-                  <SlidersHorizontal size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
-                  Vídeo &amp; Som
-                </button>
+            {canShareScreen && (
+              <div className="side-section" style={{ paddingBottom: 10 }}>
+                <div className="segmented" role="tablist">
+                  <button
+                    type="button"
+                    className="seg"
+                    aria-pressed={sidebarTab === 'people'}
+                    onClick={() => {
+                      setSidebarTab('people');
+                      setUnreadChat(false);
+                    }}
+                  >
+                    <MessageSquare size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+                    Sala &amp; Chat
+                    {unreadChat && <span className="tab-dot" />}
+                  </button>
+                  <button
+                    type="button"
+                    className="seg"
+                    aria-pressed={sidebarTab === 'quality'}
+                    onClick={() => setSidebarTab('quality')}
+                  >
+                    <SlidersHorizontal size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+                    Vídeo &amp; Som
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            {sidebarTab === 'people' ? (
+            {(!canShareScreen || sidebarTab === 'people') ? (
               <div className="sidebar-people-layout">
                 <section className="side-section side-section-people">
                   <h3 className="side-title">

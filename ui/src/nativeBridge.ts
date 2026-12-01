@@ -547,17 +547,33 @@ class NativeBridge {
     }
   }
 
-  public async setFullscreen(fullscreen: boolean): Promise<void> {
+  public async setFullscreen(
+    fullscreen: boolean,
+    videoEl?: HTMLVideoElement | null
+  ): Promise<void> {
     if (this.isDesktopApp) {
       try {
         await this.callHost('setFullscreen', { fullscreen });
         return;
       } catch {}
     }
-    if (fullscreen && document.documentElement.requestFullscreen) {
-      await document.documentElement.requestFullscreen();
-    } else if (!fullscreen && document.fullscreenElement) {
-      await document.exitFullscreen();
+    if (fullscreen) {
+      if (document.documentElement.requestFullscreen) {
+        try {
+          await document.documentElement.requestFullscreen();
+          return;
+        } catch {}
+      }
+      const webkitVideo = videoEl as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null | undefined;
+      if (webkitVideo?.webkitEnterFullscreen) {
+        try {
+          webkitVideo.webkitEnterFullscreen();
+        } catch {}
+      }
+    } else if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {}
     }
   }
 
