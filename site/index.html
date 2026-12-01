@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <title>MacacoLive — Tela e som para assistir junto</title>
+    <title>MacacoLive — Tela, som limpo e salas por link para assistir junto</title>
     <meta
       name="description"
-      content="Aplicativo leve para Windows e Web com salas por link direto, servidores com aprovação pelo dono e zero eco do Discord."
+      content="Transmita tela e som limpo do Windows sem vazar a call do Discord. Entre por link direto com aprovação pelo dono, servidores estilo Discord, chat e suporte para assistir pelo celular."
     />
     <link rel="icon" type="image/png" href="./logo.png" />
     <link rel="stylesheet" href="./styles.css" />
@@ -33,6 +33,7 @@
             rel="noopener noreferrer"
             >Versões</a
           >
+          <a class="nav-app-link" href="./app/">Abrir na web</a>
         </nav>
       </div>
     </header>
@@ -46,12 +47,12 @@
               <span id="release-meta">Windows 10 e 11 · v1.8.1 · ~1.3 MB</span>
             </div>
 
-            <h1>Compartilhe a tela com som limpo para a turma assistir junto.</h1>
+            <h1>Compartilhe a tela sem eco da call — e assista até do celular.</h1>
 
             <p class="lead">
-              Um executável único para Windows. Baixe, abra e entre na mesma
-              sala com os amigos sem instalar nada, sem conta e sem o áudio da
-              call do Discord voltar na transmissão.
+              Transmita em alta qualidade pelo Windows com o áudio do Discord isolado.
+              Mande um link direto em vez de nome de sala e senha, monte servidores
+              estilo Discord e aprove quem entra com 1 clique.
             </p>
 
             <div class="cta-row">
@@ -75,15 +76,32 @@
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                <span id="dl-label">Baixar MacacoLive.exe</span>
+                <span id="dl-label">Baixar MacacoLive v1.8.1</span>
               </a>
 
-              <a
-                class="btn btn-secondary"
-                href="./app/"
-              >
+              <a class="btn btn-secondary" href="./app/">
+                <svg
+                  width="17"
+                  height="17"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
+                  <line x1="12" y1="18" x2="12.01" y2="18" />
+                </svg>
                 Assistir no celular / web
               </a>
+            </div>
+
+            <div class="hero-pills">
+              <span>Sem limite artificial de bitrate</span>
+              <span>Link com aprovação do dono</span>
+              <span>Android &amp; iPhone no navegador</span>
             </div>
 
             <p class="smartscreen-note">
@@ -101,7 +119,7 @@
                 <img src="./logo.png" width="22" height="22" alt="" />
                 <span class="preview-sep"></span>
                 <span class="dot"></span>
-                <strong>copa-394</strong>
+                <strong>Turma do Vine · #Cinema</strong>
               </div>
               <div class="preview-metrics num">
                 <span><strong>1080p</strong></span>
@@ -111,8 +129,22 @@
               <span class="preview-pill">Ao vivo</span>
             </div>
 
+            <div class="preview-approval">
+              <span><strong>Pedro</strong> pediu para entrar pelo link</span>
+              <div class="preview-approval-btns">
+                <span class="mock-approve">Aprovar</span>
+                <span class="mock-reject" aria-hidden="true">×</span>
+              </div>
+            </div>
+
             <div class="preview-body">
               <div class="preview-stage">
+                <div class="preview-banana-toast">
+                  <span class="dot" style="background: var(--banana)" aria-hidden="true"></span>
+                  <span><strong>Lucas</strong> tacou uma banana!</span>
+                  <span class="mock-combo num">2x</span>
+                </div>
+
                 <div class="stage-card">
                   <div class="stage-bars" aria-hidden="true">
                     <span></span><span></span><span></span><span></span>
@@ -122,6 +154,14 @@
                     Som do PC capturado sem o Discord. A prévia fica desligada
                     para poupar sua placa de vídeo.
                   </p>
+                </div>
+
+                <div class="preview-hud" aria-hidden="true">
+                  <span>120% som</span>
+                  <span class="preview-hud-sep"></span>
+                  <span>😂</span>
+                  <span>🔥</span>
+                  <span>🍌 Tacar banana</span>
                 </div>
               </div>
 
@@ -142,22 +182,29 @@
                     <span class="avatar">LG</span>
                     <div>
                       <strong>Lucas</strong>
-                      <small>Assistindo</small>
+                      <small>No PC</small>
                     </div>
                   </div>
                   <div class="person">
                     <span class="avatar">RT</span>
                     <div>
                       <strong>Rafael</strong>
-                      <small>Assistindo</small>
+                      <small>No celular</small>
                     </div>
                   </div>
                 </div>
 
                 <div class="side-block">
                   <div class="side-head">
-                    <span>Perfil rápido</span>
+                    <span>Chat ao vivo</span>
                   </div>
+                  <div class="preview-chat">
+                    <div><strong>Lucas:</strong> audio lisinho 10/10</div>
+                    <div><strong>Rafael:</strong> aceita o Pedro aí</div>
+                  </div>
+                </div>
+
+                <div class="side-block">
                   <div class="seg">
                     <span class="active">Cinema</span>
                     <span>Jogo leve</span>
@@ -179,26 +226,26 @@
           <ol class="steps">
             <li>
               <span class="step-num num">01</span>
-              <h3>Baixe e abra</h3>
+              <h3>Baixe no PC ou abra na web</h3>
               <p>
-                É um arquivo único de menos de 1 MB. Não instala nada no sistema
-                e não precisa criar conta nem colocar e-mail.
+                Quem vai transmitir baixa o executável único de ~1,3 MB no Windows.
+                Quem só quer assistir abre o Web App direto no celular ou navegador.
               </p>
             </li>
             <li>
               <span class="step-num num">02</span>
-              <h3>Combine o nome da sala</h3>
+              <h3>Envie um link direto</h3>
               <p>
-                Digite seu apelido e o mesmo código de sala que seus amigos
-                (pode colocar senha opcional).
+                Nada de combinar nome de sala e senha: gere um link em 1 clique ou
+                convide para o seu servidor com aprovação em tempo real pelo dono.
               </p>
             </li>
             <li>
               <span class="step-num num">03</span>
-              <h3>Compartilhe tela e som</h3>
+              <h3>Assista e reaja junto</h3>
               <p>
-                Quem for transmitir clica em Transmitir tela. Para todos os
-                outros, o vídeo abre sozinho com volume até 200%.
+                A transmissão abre sozinha para a turma com volume até 200%, chat
+                ao vivo, reações flutuantes e chuva de bananas na tela.
               </p>
             </li>
           </ol>
@@ -207,34 +254,48 @@
 
       <section id="recursos" class="section section-alt">
         <div class="wrap">
-          <h2>Feito para ficar horas aberto</h2>
+          <h2>Tudo o que a turma precisa numa call</h2>
           <div class="features">
+            <article class="feat">
+              <h3>Servidores e canais estilo Discord</h3>
+              <p>
+                Crie seu servidor com canais fixos de Tela, Jogos e Cinema, veja
+                quem está online e ao vivo em tempo real e troque de canal em 1 clique.
+              </p>
+            </article>
+            <article class="feat">
+              <h3>Links diretos com aprovação do dono</h3>
+              <p>
+                Compartilhe um link pronto. Quem clicar pede entrada e o dono aprova
+                ou recusa na hora — tanto no lobby quanto em um aviso no topo da live.
+              </p>
+            </article>
+            <article class="feat">
+              <h3>Assistir pelo celular e navegador</h3>
+              <p>
+                Abra <strong>/app/</strong> no Android Chrome ou iPhone Safari para
+                assistir em layout 16:9 com chat embaixo, som no toque e tela cheia.
+              </p>
+            </article>
             <article class="feat">
               <h3>Áudio do Discord isolado</h3>
               <p>
-                Usa captura nativa por processo do Windows para enviar o som do
-                filme ou jogo sem devolver a voz dos amigos na call.
+                No app de Windows, a captura nativa por processo envia o som do filme,
+                navegador ou jogo sem devolver a voz dos amigos da call.
               </p>
             </article>
             <article class="feat">
-              <h3>Perfis para filme e jogo</h3>
+              <h3>Chat ao vivo, reações e tacar banana</h3>
               <p>
-                Alterne em um clique entre Cinema (1080p 60 fps), Jogo leve
-                (720p 60 fps) ou PC fraco (720p 30 fps) mesmo ao vivo.
+                Converse ao lado do vídeo e aperte <strong>B</strong> ou o botão da
+                banana para jogar uma banana animada com som na tela de todo mundo.
               </p>
             </article>
             <article class="feat">
-              <h3>Direto entre os PCs</h3>
+              <h3>Conta salva e atualização em 1 clique</h3>
               <p>
-                Conexão ponto a ponto criptografada sem limite de bitrate ou
-                travas artificiais de qualidade.
-              </p>
-            </article>
-            <article class="feat">
-              <h3>Atualiza sozinho dentro do app</h3>
-              <p>
-                Quando sai versão nova, o botão de atualizar aparece lá em cima
-                no aplicativo. Clicou, ele baixa, reinicia e já abre atualizado.
+                Marque <strong>Manter conectado</strong> para abrir já logado nos seus
+                servidores e atualize o app no Windows sem perder sua conta nem salas.
               </p>
             </article>
           </div>
@@ -244,13 +305,16 @@
 
     <footer class="footer">
       <div class="wrap footer-inner">
-        <span>MacacoLive · Windows 10 e 11 (x64)</span>
-        <a
-          href="https://github.com/MarcosVino/MacacoLive/releases/latest"
-          target="_blank"
-          rel="noopener noreferrer"
-          >Notas da versão</a
-        >
+        <span>MacacoLive · Windows 10 e 11 (x64) + Web no celular</span>
+        <div class="footer-links">
+          <a href="./app/">Abrir Web App</a>
+          <a
+            href="https://github.com/MarcosVino/MacacoLive/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Notas da versão</a
+          >
+        </div>
       </div>
     </footer>
 
@@ -262,7 +326,7 @@
             const v = await res.json();
             if (v.version) {
               const meta = document.getElementById('release-meta');
-              if (meta) meta.textContent = `Windows 10 e 11 · v${v.version} · ${v.size || '~1.2 MB'}`;
+              if (meta) meta.textContent = `Windows 10 e 11 · v${v.version} · ${v.size || '~1.3 MB'}`;
               const btn = document.getElementById('dl-btn');
               if (btn && v.url) btn.href = v.url;
               const lbl = document.getElementById('dl-label');
@@ -283,7 +347,7 @@
             : null;
           if (!exe) return;
 
-          const ver = data.tag_name || 'v1.5.0';
+          const ver = data.tag_name || 'v1.8.1';
           const kb = Math.round(exe.size / 1024);
           const sizeLabel =
             kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
