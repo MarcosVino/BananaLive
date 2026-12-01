@@ -240,24 +240,31 @@ private:
         DwmSetWindowAttribute(m_hwnd, 36, &textColor, sizeof(textColor));
     }
 
-    static bool IsProfileInUse(const std::wstring& profileDir) {
-        std::wstring lockFile = profileDir + L"\\EBWebView\\SingletonLock";
-        if (GetFileAttributesW(lockFile.c_str()) != INVALID_FILE_ATTRIBUTES) {
+    static bool IsProfileLocked(const std::wstring& profileDir) {
+        // Check WebView2's live OS file lock on lockfile (survives crashes cleanly unlike file existence checks)
+        std::wstring lockFile = profileDir + L"\\EBWebView\\lockfile";
+        HANDLE h = CreateFileW(
+            lockFile.c_str(),
+            GENERIC_READ | GENERIC_WRITE,
+            0,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr);
+        if (h != INVALID_HANDLE_VALUE) {
+            CloseHandle(h);
+            return false;
+        }
+        DWORD err = GetLastError();
+        if (err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION || err == ERROR_ACCESS_DENIED) {
             return true;
         }
-        int count = 0;
-        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snap != INVALID_HANDLE_VALUE) {
-            PROCESSENTRY32W pe{};
-            pe.dwSize = sizeof(pe);
-            if (Process32FirstW(snap, &pe)) {
-                do {
-                    if (_wcsicmp(pe.szExeFile, L"MacacoLive.exe") == 0) ++count;
-                } while (Process32NextW(snap, &pe));
-            }
-            CloseHandle(snap);
+        // Fallback check if EBWebView hasn't finished creating lockfile during handoff
+        std::wstring singletonLock = profileDir + L"\\EBWebView\\SingletonLock";
+        if (GetFileAttributesW(singletonLock.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            return true;
         }
-        return count > 1;
+        return false;
     }
 
     std::wstring ResolveProfileFolder() {
@@ -271,7 +278,11 @@ private:
         CreateDirectoryW(base.c_str(), nullptr);
 
         std::wstring profile = base + L"\\WebView2Profile";
-        if (IsProfileInUse(profile)) {
+        // Wait briefly during auto-update or rapid reopen so the exiting instance releases the shared profile
+        for (int i = 0; i < 25 && IsProfileLocked(profile); ++i) {
+            Sleep(100);
+        }
+        if (IsProfileLocked(profile)) {
             profile = base + L"\\WebView2Profile_" + std::to_wstring(GetCurrentProcessId());
         }
         return profile;
@@ -872,7 +883,10 @@ private:
                 m_videoSharedBuffer.Reset();
                 m_sharedBuffer.Reset();
                 m_webview.Reset();
-                m_controller.Reset();
+                if (m_controller) {
+                    m_controller->Close();
+                    m_controller.Reset();
+                }
                 m_env.Reset();
                 PostQuitMessage(0);
                 return 0;

@@ -1866,6 +1866,47 @@ button {
   line-height: 1.35;
 }
 
+.invite-alert-pill svg {
+  flex-shrink: 0;
+}
+
+.remember-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+  cursor: pointer;
+  user-select: none;
+  padding: 2px 0;
+}
+
+.remember-check input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--banana);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.auth-boot-card {
+  width: 100%;
+  max-width: 380px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px 22px;
+  border-radius: var(--r-lg);
+  background: linear-gradient(168deg, rgba(35, 29, 22, 0.78) 0%, rgba(22, 18, 14, 0.74) 100%);
+  backdrop-filter: blur(22px) saturate(134%);
+  border: 1px solid rgba(255, 245, 224, 0.1);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .lobby-foot.wide {
   max-width: 1040px;
 }

@@ -68,6 +68,8 @@ import {
   fetchServerRoster,
   fetchUserProfileAndRooms,
   fetchUserServers,
+  getRememberMePreference,
+  hasStoredAuthSession,
   leaveOrDeleteServer,
   MyJoinRequestRecord,
   PendingJoinRequestRecord,
@@ -79,6 +81,7 @@ import {
   ServerChannelRecord,
   ServerMemberRecord,
   ServerRecord,
+  setRememberMePreference,
   supabase,
   toggleRoomPin,
   toggleServerApproval,
@@ -100,9 +103,17 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/MacacoLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
+
+function setGuestModeStorage(enabled: boolean) {
+  try {
+    localStorage.removeItem('ml_guest');
+    if (enabled) sessionStorage.setItem('ml_guest', '1');
+    else sessionStorage.removeItem('ml_guest');
+  } catch {}
+}
 
 function loadInitialPendingLink(): ParsedMacacoLink | null {
   const fromUrl = readLinkFromCurrentLocation();
@@ -233,13 +244,22 @@ function renderChannelKindIcon(kind: ServerChannelRecord['channel_kind']) {
 export function App() {
   // Supabase Auth & Discord-style Servers + Saved Rooms
   const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(() => !hasStoredAuthSession());
+  const [rememberMe, setRememberMe] = useState<boolean>(() => getRememberMePreference());
   const [authTab, setAuthTab] = useState<'login' | 'signup'>('login');
   const [authEmail, setAuthEmail] = useState('');
   const [authPassword, setAuthPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSuccess, setAuthSuccess] = useState('');
-  const [guestMode, setGuestMode] = useState(() => localStorage.getItem('ml_guest') === '1');
+  const [guestMode, setGuestMode] = useState(() => {
+    try {
+      localStorage.removeItem('ml_guest');
+      return sessionStorage.getItem('ml_guest') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [savedRooms, setSavedRooms] = useState<SavedRoomRecord[]>(() => loadLocalRooms());
 
   const [servers, setServers] = useState<ServerRecord[]>([]);
@@ -474,15 +494,21 @@ export function App() {
   };
 
   useEffect(() => {
-    void supabase.auth.getSession().then(({ data }) => {
-      const u = data.session?.user ?? null;
-      setUser(u);
-      if (u) void syncAccountData(u);
-    });
+    void supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        const u = data.session?.user ?? null;
+        setUser(u);
+        if (u) void syncAccountData(u);
+      })
+      .finally(() => {
+        setAuthReady(true);
+      });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       const u = session?.user ?? null;
       setUser(u);
+      setAuthReady(true);
       void syncAccountData(u);
     });
 
@@ -900,6 +926,7 @@ export function App() {
     setAuthLoading(true);
     setAuthError('');
     setAuthSuccess('');
+    setRememberMePreference(rememberMe);
 
     try {
       if (authTab === 'signup') {
@@ -918,7 +945,7 @@ export function App() {
 
         if (data.session) {
           setGuestMode(false);
-          localStorage.removeItem('ml_guest');
+          setGuestModeStorage(false);
         } else {
           setAuthSuccess('Conta criada! Confirme pelo link no seu e-mail e depois faça login.');
           setAuthTab('login');
@@ -930,7 +957,7 @@ export function App() {
         });
         if (error) throw error;
         setGuestMode(false);
-        localStorage.removeItem('ml_guest');
+        setGuestModeStorage(false);
       }
     } catch (err: any) {
       setAuthError(translateAuthError(err?.message));
@@ -966,7 +993,7 @@ export function App() {
     setAuthEmail('');
     setAuthPassword('');
     setGuestMode(false);
-    localStorage.removeItem('ml_guest');
+    setGuestModeStorage(false);
     setActiveServerId('home');
   };
 
@@ -1107,7 +1134,7 @@ export function App() {
     if (!activeUser) {
       updatePendingLink(parsed);
       setGuestMode(false);
-      localStorage.removeItem('ml_guest');
+      setGuestModeStorage(false);
       return;
     }
 
@@ -1154,7 +1181,7 @@ export function App() {
     if (parsed.kind === 'server' && !user) {
       updatePendingLink(parsed);
       setGuestMode(false);
-      localStorage.removeItem('ml_guest');
+      setGuestModeStorage(false);
       setGuestLinkError('');
       return;
     }
@@ -1470,7 +1497,7 @@ export function App() {
                 className="btn btn-secondary"
                 onClick={() => {
                   setGuestMode(false);
-                  localStorage.removeItem('ml_guest');
+                  setGuestModeStorage(false);
                   if (pendingLink?.kind === 'room') {
                     updatePendingLink(null);
                     clearLocationLinkParams();
@@ -1484,7 +1511,12 @@ export function App() {
         </header>
 
         <main className="lobby-content">
-          {user ? (
+          {!authReady && !user ? (
+            <div className="auth-boot-card view-enter" role="status">
+              <LoaderCircle size={18} className="spin" color="var(--banana)" />
+              <span>Abrindo sua conta...</span>
+            </div>
+          ) : user ? (
             <ServerLobby
               user={user}
               nickname={nickname}
@@ -1580,7 +1612,7 @@ export function App() {
                       updatePendingLink(null);
                       clearLocationLinkParams();
                       setGuestMode(true);
-                      localStorage.setItem('ml_guest', '1');
+                      setGuestModeStorage(true);
                     }}
                   >
                     Abrir outra sala ou servidor
@@ -1679,6 +1711,19 @@ export function App() {
                         required
                       />
                     </div>
+
+                    <label className="remember-check">
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setRememberMe(next);
+                          setRememberMePreference(next);
+                        }}
+                      />
+                      <span>Manter conectado neste dispositivo</span>
+                    </label>
                   </div>
 
                   {authError && (
@@ -1712,7 +1757,7 @@ export function App() {
                     className="btn btn-secondary btn-block"
                     onClick={() => {
                       setGuestMode(true);
-                      localStorage.setItem('ml_guest', '1');
+                      setGuestModeStorage(true);
                     }}
                   >
                     Continuar sem conta

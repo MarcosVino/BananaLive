@@ -1,6 +1,6 @@
 {
-  "version": "1.8.0",
+  "version": "1.8.1",
   "size": "~1.3 MB",
-  "url": "https://github.com/MarcosVino/MacacoLive/releases/download/v1.8.0/MacacoLive.exe",
-  "notes": "Links diretos para salas e servidores (sem senha manual) com aprovação em tempo real pelo dono do servidor"
+  "url": "https://github.com/MarcosVino/MacacoLive/releases/download/v1.8.1/MacacoLive.exe",
+  "notes": "Login salvo automaticamente (Manter conectado) tanto no app do Windows quanto no navegador"
 }

@@ -3,13 +3,64 @@ import { createClient } from '@supabase/supabase-js';
 // Publishable key for the MacacoLive Supabase project (safe for frontend; protected by Postgres RLS)
 const SUPABASE_URL = 'https://vnraonmtmvxqkcaefkyz.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_LEHXzAr5fHvpmND9G7uJ6w_MPnibo0_';
+const AUTH_STORAGE_KEY = 'macacolive_auth_v1';
+const REMEMBER_ME_KEY = 'ml_remember_me_v1';
+
+export function getRememberMePreference(): boolean {
+  try {
+    return localStorage.getItem(REMEMBER_ME_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+export function setRememberMePreference(remember: boolean): void {
+  try {
+    localStorage.setItem(REMEMBER_ME_KEY, remember ? '1' : '0');
+  } catch {}
+}
+
+const dynamicAuthStorage = {
+  getItem(key: string): string | null {
+    try {
+      if (getRememberMePreference()) {
+        return localStorage.getItem(key) ?? sessionStorage.getItem(key);
+      }
+      return sessionStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  setItem(key: string, value: string): void {
+    try {
+      if (getRememberMePreference()) {
+        localStorage.setItem(key, value);
+        sessionStorage.removeItem(key);
+      } else {
+        sessionStorage.setItem(key, value);
+        localStorage.removeItem(key);
+      }
+    } catch {}
+  },
+  removeItem(key: string): void {
+    try {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    } catch {}
+  },
+};
+
+export function hasStoredAuthSession(): boolean {
+  return Boolean(dynamicAuthStorage.getItem(AUTH_STORAGE_KEY));
+}
 
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: false,
-    storageKey: 'macacolive_auth_v1',
+    storageKey: AUTH_STORAGE_KEY,
+    storage: dynamicAuthStorage,
   },
 });
 
