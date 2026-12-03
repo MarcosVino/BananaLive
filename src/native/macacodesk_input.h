@@ -302,6 +302,64 @@ public:
         SendInput(1, &inp, sizeof(INPUT));
     }
 
+    void TypeText(const std::wstring& text) {
+        if (text.empty()) return;
+        size_t limit = std::min<size_t>(text.size(), 512);
+        std::vector<INPUT> batch;
+        batch.reserve(limit * 2);
+
+        for (size_t i = 0; i < limit; ++i) {
+            wchar_t ch = text[i];
+            if (ch == L'\r') continue;
+            if (ch == L'\n') {
+                INPUT dn{}, up{};
+                dn.type = INPUT_KEYBOARD;
+                dn.ki.wVk = VK_RETURN;
+                up.type = INPUT_KEYBOARD;
+                up.ki.wVk = VK_RETURN;
+                up.ki.dwFlags = KEYEVENTF_KEYUP;
+                batch.push_back(dn);
+                batch.push_back(up);
+                continue;
+            }
+            if (ch == L'\b') {
+                INPUT dn{}, up{};
+                dn.type = INPUT_KEYBOARD;
+                dn.ki.wVk = VK_BACK;
+                up.type = INPUT_KEYBOARD;
+                up.ki.wVk = VK_BACK;
+                up.ki.dwFlags = KEYEVENTF_KEYUP;
+                batch.push_back(dn);
+                batch.push_back(up);
+                continue;
+            }
+            if (ch == L'\t') {
+                INPUT dn{}, up{};
+                dn.type = INPUT_KEYBOARD;
+                dn.ki.wVk = VK_TAB;
+                up.type = INPUT_KEYBOARD;
+                up.ki.wVk = VK_TAB;
+                up.ki.dwFlags = KEYEVENTF_KEYUP;
+                batch.push_back(dn);
+                batch.push_back(up);
+                continue;
+            }
+            INPUT dn{}, up{};
+            dn.type = INPUT_KEYBOARD;
+            dn.ki.wScan = static_cast<WORD>(ch);
+            dn.ki.dwFlags = KEYEVENTF_UNICODE;
+            up.type = INPUT_KEYBOARD;
+            up.ki.wScan = static_cast<WORD>(ch);
+            up.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+            batch.push_back(dn);
+            batch.push_back(up);
+        }
+
+        if (!batch.empty()) {
+            SendInput(static_cast<UINT>(batch.size()), batch.data(), sizeof(INPUT));
+        }
+    }
+
     void ReleaseAll() {
         std::vector<uint32_t> keys;
         std::vector<int> buttons;

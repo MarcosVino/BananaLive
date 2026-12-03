@@ -56,6 +56,7 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
@@ -63,6 +64,7 @@ body,
   font-size: 14px;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   user-select: none;
 }
 
@@ -1456,160 +1458,6 @@ button {
   gap: var(--s-2);
 }
 
-@media (max-width: 1020px) {
-  .topbar-stats-slot {
-    display: none;
-  }
-}
-
-@media (max-width: 780px) {
-  .lobby-topbar {
-    padding: 0 12px;
-    height: 50px;
-  }
-  .lobby-content {
-    justify-content: flex-start;
-    padding: 14px;
-  }
-  .lobby-grid {
-    grid-template-columns: 1fr;
-    gap: var(--s-4);
-  }
-  .modal-settings {
-    grid-template-columns: 1fr;
-  }
-  .discord-shell {
-    flex-direction: column;
-    min-height: 0;
-  }
-  .server-rail {
-    flex-direction: row;
-    width: 100%;
-    height: auto;
-    overflow-x: auto;
-    padding: var(--s-2);
-  }
-  .srv-list {
-    flex-direction: row;
-    width: auto;
-    max-height: none;
-    overflow-x: auto;
-  }
-  .srv-sep {
-    width: 1px;
-    height: 26px;
-    margin: 0 2px;
-    flex-shrink: 0;
-  }
-  .server-workspace {
-    grid-template-columns: 1fr;
-  }
-  .server-title-row {
-    flex-wrap: wrap;
-  }
-  .outgoing-req-card {
-    flex-wrap: wrap;
-    padding: 10px 12px;
-  }
-  .banner-approval {
-    padding: 8px 10px;
-  }
-  .topbar {
-    padding: 0 10px;
-    gap: 8px;
-    height: 48px;
-  }
-  .topbar-room {
-    padding-left: 8px;
-  }
-  .topbar-room-name {
-    max-width: 112px;
-  }
-  .room-body {
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .room-channel-rail {
-    width: 100%;
-    height: auto;
-    flex-direction: row;
-    align-items: center;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 8px 10px;
-    border-right: none;
-    border-bottom: 1px solid rgba(255, 245, 224, 0.08);
-  }
-  .rail-head {
-    padding: 0 10px 0 2px;
-    border-bottom: none;
-    border-right: 1px solid var(--line);
-    flex-shrink: 0;
-  }
-  .rail-channels {
-    flex-direction: row;
-    gap: 6px;
-  }
-  .rail-channel-btn {
-    width: auto;
-    white-space: nowrap;
-    padding: 5px 10px;
-  }
-  .stage {
-    flex: 0 0 auto;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    min-height: 205px;
-    max-height: 44dvh;
-  }
-  .room.no-sidebar .stage {
-    flex: 1;
-    max-height: none;
-    aspect-ratio: auto;
-  }
-  .stage-state {
-    padding: var(--s-4);
-    gap: var(--s-2);
-  }
-  .stage-state h2 {
-    font-size: 17px;
-  }
-  .sidebar {
-    width: 100%;
-    flex: 1;
-    min-height: 0;
-    border-left: none;
-    border-top: 1px solid rgba(255, 245, 224, 0.08);
-  }
-  .side-section {
-    padding: var(--s-3);
-  }
-  .side-section-people {
-    max-height: 118px;
-  }
-}
-
-@media (max-width: 540px) {
-  .topbar-banana-text {
-    display: none;
-  }
-  .hud-volume .range {
-    display: none;
-  }
-  .hud-volume-value {
-    display: none;
-  }
-  .hud {
-    height: 44px;
-    bottom: var(--s-2);
-    gap: var(--s-1);
-    padding: 0 var(--s-2);
-  }
-  .hud-who {
-    display: none;
-  }
-}
-
 .link-btn {
   background: none;
   border: none;
@@ -2576,6 +2424,446 @@ button {
   }
   100% {
     transform: translate3d(0, 0, 0);
+  }
+}
+
+/* ============================================================
+   Responsive & Mobile Polish (Placed Last so Cascade Wins)
+   ============================================================ */
+
+.topbar-logo {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1020px) {
+  .topbar-stats-slot {
+    display: none;
+  }
+}
+
+@media (max-width: 780px) {
+  /* Prevent iOS Safari zoom on input focus & improve touch ergonomics */
+  .input,
+  .select {
+    font-size: 16px;
+    height: 42px;
+  }
+  .btn {
+    min-height: 38px;
+  }
+  .btn-lg {
+    height: 46px;
+    font-size: 14.5px;
+  }
+  .seg {
+    height: 36px;
+    font-size: 13px;
+  }
+  .remember-check {
+    padding: 4px 0;
+    font-size: 13.5px;
+  }
+  .remember-check input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* Lobby Header & Shell */
+  .lobby-topbar {
+    padding: env(safe-area-inset-top) 12px 0;
+    min-height: calc(52px + env(safe-area-inset-top));
+    height: auto;
+    gap: 8px;
+  }
+  .lobby-topbar-right {
+    gap: 6px;
+    min-width: 0;
+  }
+  .lobby-content {
+    justify-content: flex-start;
+    padding: 12px 12px max(22px, env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: touch;
+  }
+  .lobby-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .lobby-card {
+    padding: 16px;
+    gap: 14px;
+  }
+  .lobby-head h1,
+  .lobby-head h2 {
+    font-size: 18.5px;
+  }
+  .lobby-foot {
+    flex-wrap: wrap;
+    justify-content: center;
+    text-align: center;
+    gap: 8px;
+    margin-top: 14px;
+    padding-bottom: 6px;
+  }
+  .saved-rooms-list {
+    max-height: none;
+  }
+  .room-item {
+    padding: 10px 10px;
+  }
+  .room-item-actions {
+    gap: 4px;
+  }
+  .room-item-actions .btn-icon {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  /* Logged-in Discord Server Lobby */
+  .discord-shell {
+    flex-direction: column;
+    min-height: 0;
+    gap: 12px;
+  }
+  .server-rail {
+    flex-direction: row;
+    width: 100%;
+    height: auto;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .server-rail::-webkit-scrollbar {
+    display: none;
+  }
+  .srv-list {
+    flex-direction: row;
+    width: auto;
+    max-height: none;
+    overflow: visible;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .srv-pill {
+    width: 42px;
+    height: 42px;
+    flex-shrink: 0;
+  }
+  .srv-sep {
+    width: 1px;
+    height: 26px;
+    margin: 0 2px;
+    flex-shrink: 0;
+  }
+  .server-workspace {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .server-panel,
+  .roster-panel {
+    padding: 15px;
+  }
+  .server-panel-head {
+    margin-bottom: 12px;
+  }
+  .server-title-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .server-title-row h1 {
+    font-size: 18px;
+  }
+  .server-head-actions {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .approval-toggle-btn {
+    height: 36px;
+    padding: 0 11px;
+  }
+  .channel-cards,
+  .roster-list {
+    max-height: none;
+  }
+  .channel-card-btn {
+    padding: 10px;
+  }
+  .channel-del-btn {
+    width: 36px;
+    height: 36px;
+    opacity: 0.78;
+  }
+  .server-panel-foot {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .server-panel-foot .field {
+    min-width: 0 !important;
+  }
+  .server-panel-foot .input {
+    height: 40px !important;
+  }
+  .server-panel-foot .btn {
+    width: 100%;
+    height: 40px !important;
+  }
+  .pending-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pending-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .btn-approve {
+    height: 34px;
+    padding: 0 12px;
+  }
+  .btn-reject {
+    width: 34px;
+    height: 34px;
+  }
+  .outgoing-req-card {
+    flex-wrap: wrap;
+    padding: 11px 12px;
+  }
+  .banner-approval {
+    padding: 8px 10px;
+  }
+
+  /* Modals as Clean Bottom Sheets on Mobile */
+  .modal-backdrop {
+    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+    align-items: end;
+  }
+  .modal-card {
+    max-height: 90dvh;
+    border-radius: 16px;
+  }
+  .modal-head,
+  .modal-body,
+  .modal-foot {
+    padding: 14px 16px;
+  }
+  .modal-settings {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  /* Room View (Portrait Mobile) */
+  .topbar {
+    padding: env(safe-area-inset-top) 8px 0;
+    min-height: calc(48px + env(safe-area-inset-top));
+    height: auto;
+    gap: 6px;
+  }
+  .topbar-room {
+    padding-left: 8px;
+    gap: 4px;
+  }
+  .topbar-room-name {
+    max-width: 130px;
+    font-size: 13px;
+  }
+  .room-body {
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .room-channel-rail {
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 6px 10px;
+    gap: 8px;
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 245, 224, 0.08);
+  }
+  .room-channel-rail::-webkit-scrollbar {
+    display: none;
+  }
+  .rail-head {
+    padding: 0 10px 0 2px;
+    border-bottom: none;
+    border-right: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .rail-channels {
+    flex-direction: row;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .rail-channel-btn {
+    width: auto;
+    white-space: nowrap;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .stage {
+    flex: 0 0 auto;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    min-height: 192px;
+    max-height: 40dvh;
+  }
+  .room.no-sidebar .stage {
+    flex: 1;
+    max-height: none;
+    aspect-ratio: auto;
+  }
+  .stage-state {
+    padding: 14px;
+    gap: 8px;
+  }
+  .stage-state h2 {
+    font-size: 16.5px;
+  }
+  .stage-state p {
+    font-size: 12.5px;
+  }
+  .stage-icon {
+    width: 40px;
+    height: 40px;
+  }
+  .sidebar {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    border-left: none;
+    border-top: 1px solid rgba(255, 245, 224, 0.08);
+  }
+  .side-section {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .side-section-people {
+    max-height: 108px;
+  }
+  .side-section-chat {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .chat-form .input {
+    height: 40px;
+    font-size: 16px;
+  }
+  .chat-form .btn {
+    height: 40px;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 560px) {
+  .wordmark-text {
+    font-size: 14.5px;
+  }
+  .lobby-desk-btn {
+    padding: 0 9px;
+    font-size: 12px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .lobby-login-btn {
+    padding: 0 9px;
+    font-size: 12px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .lobby-login-label {
+    max-width: 56px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .field-label {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .account-pill {
+    padding: 0 4px;
+    gap: 4px;
+    height: 36px;
+  }
+  .account-pill-name {
+    display: none;
+  }
+  .topbar-logo {
+    display: none;
+  }
+  .topbar-room {
+    padding-left: 0;
+    border-left: none;
+  }
+  .topbar-room-name {
+    max-width: 108px;
+  }
+  .topbar-banana-text {
+    display: none;
+  }
+  .btn-banana {
+    padding: 0 9px;
+    height: 34px;
+    min-height: 34px;
+  }
+  .icon-cluster .btn-icon {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+  .hud-volume .range,
+  .hud-volume-value,
+  .hud-who {
+    display: none;
+  }
+  .hud {
+    height: 44px;
+    bottom: 8px;
+    gap: 4px;
+    padding: 0 8px;
+    max-width: calc(100% - 16px);
+  }
+  .cta-pair {
+    grid-template-columns: 1fr;
+  }
+  .input-row {
+    flex-direction: column;
+  }
+  .input-row .btn {
+    width: 100%;
+    height: 42px !important;
+  }
+}
+
+/* Landscape Phone Room Layout (e.g. 844x390) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .topbar {
+    min-height: 42px;
+    height: 42px;
+  }
+  .room-body {
+    flex-direction: row;
+  }
+  .room-channel-rail {
+    display: none;
+  }
+  .stage {
+    flex: 1;
+    width: auto;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    aspect-ratio: auto;
+  }
+  .sidebar {
+    width: 268px;
+    flex: 0 0 268px;
+    border-top: none;
+    border-left: 1px solid rgba(255, 245, 224, 0.08);
   }
 }
 

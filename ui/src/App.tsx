@@ -105,7 +105,7 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/MacacoLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 
@@ -1469,11 +1469,11 @@ export function App() {
           <div className="lobby-topbar-right">
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-secondary lobby-desk-btn"
               onClick={() => setDeskOpen(true)}
               title="Abrir MacacoDesk (Controle Remoto)"
             >
-              <MousePointerClick size={14} color="var(--banana)" /> MacacoDesk
+              <MousePointerClick size={14} color="var(--banana)" /> <span>MacacoDesk</span>
             </button>
 
             {updateInfo?.available && (
@@ -1500,7 +1500,7 @@ export function App() {
                 <span className="avatar self" style={{ width: 26, height: 26, fontSize: 11 }}>
                   {initials(nickname || user.email || 'M')}
                 </span>
-                <span className="truncate" style={{ maxWidth: 160 }}>
+                <span className="truncate account-pill-name" style={{ maxWidth: 160 }}>
                   {nickname || user.email}
                 </span>
                 <button
@@ -1517,7 +1517,7 @@ export function App() {
             ) : guestMode || showDirectRoomCard ? (
               <button
                 type="button"
-                className="btn btn-secondary"
+                className="btn btn-secondary lobby-login-btn"
                 onClick={() => {
                   setGuestMode(false);
                   setGuestModeStorage(false);
@@ -1527,7 +1527,7 @@ export function App() {
                   }
                 }}
               >
-                <UserCheck size={14} /> Entrar com conta
+                <UserCheck size={14} /> <span className="lobby-login-label">Entrar com conta</span>
               </button>
             ) : null}
           </div>
@@ -2135,7 +2135,9 @@ export function App() {
           </button>
         )}
 
-        <LogoMark size={26} title="MacacoLive" />
+        <span className="topbar-logo">
+          <LogoMark size={26} title="MacacoLive" />
+        </span>
 
         <div className="topbar-room">
           <span

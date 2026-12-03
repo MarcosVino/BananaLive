@@ -794,6 +794,12 @@ private:
             return;
         }
 
+        if (cmd == L"deskTypeText") {
+            std::wstring text = json_mini::ExtractString(json, L"text");
+            m_deskInput.TypeText(text);
+            return;
+        }
+
         if (cmd == L"deskReleaseAll") {
             m_deskInput.ReleaseAll();
             ReplySuccess(reqId, L"{\"ok\":true}");

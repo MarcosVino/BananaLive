@@ -128,6 +128,7 @@ export type DeskReliableMessage =
   | { t: 'md' | 'mu'; m: number; x: number; y: number; b: number }
   | { t: 'mw'; m: number; x: number; y: number; dx: number; dy: number }
   | { t: 'kd' | 'ku'; c: string }
+  | { t: 'txt'; text: string }
   | { t: 'rel' }
   | { t: 'sw'; m: number }
   | { t: 'q'; p: DeskPresetKey }

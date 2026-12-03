@@ -113,6 +113,17 @@ class DeskBridge {
     );
   }
 
+  /** Fire-and-forget Unicode text injection (used by mobile virtual keyboards). */
+  public sendTypeText(text: string): void {
+    if (!window.chrome?.webview || !text) return;
+    window.chrome.webview.postMessage(
+      JSON.stringify({
+        cmd: 'deskTypeText',
+        payload: { text },
+      })
+    );
+  }
+
   public async releaseAllInputs(): Promise<void> {
     if (!this.isDesktopApp) return;
     try {

@@ -11,7 +11,9 @@ import {
   Eye,
   EyeOff,
   Globe,
+  Hand,
   Headset,
+  Keyboard,
   Laptop,
   LoaderCircle,
   Lock,
@@ -19,6 +21,7 @@ import {
   Maximize2,
   Minimize2,
   Monitor,
+  MousePointer,
   MousePointerClick,
   Pause,
   Pin,
@@ -28,11 +31,13 @@ import {
   RefreshCw,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   TriangleAlert,
   Volume2,
   VolumeX,
   Wifi,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { deskBridge } from './deskBridge';
 import { MacacoDeskClient, MacacoDeskHost } from './deskEngine';
@@ -160,15 +165,96 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
   const [hudVisible, setHudVisible] = useState(true);
   const [toastMsg, setToastMsg] = useState('');
 
+  // Mobile / Touch Remote Control State
+  const [isTouchUI, setIsTouchUI] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia('(pointer: coarse)').matches ||
+      (window.innerWidth <= 900 && navigator.maxTouchPoints > 0)
+    );
+  });
+  const [touchMode, setTouchMode] = useState<'trackpad' | 'direct'>('trackpad');
+  const [dragLock, setDragLock] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [mobileDockOpen, setMobileDockOpen] = useState(true);
+  const [mobileKbOpen, setMobileKbOpen] = useState(false);
+  const [mobileKbText, setMobileKbText] = useState('');
+  const [virtualCursorScreen, setVirtualCursorScreen] = useState<{ x: number; y: number } | null>(null);
+
   const hostRef = useRef<MacacoDeskHost | null>(null);
   const clientRef = useRef<MacacoDeskClient | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const mobileKbInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileComposingRef = useRef(false);
+
+  const virtualCursorRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
+  const zoomRef = useRef(1);
+  const panRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const touchPointersRef = useRef<
+    Map<
+      number,
+      {
+        x: number;
+        y: number;
+        lastX: number;
+        lastY: number;
+        startX: number;
+        startY: number;
+        startTime: number;
+      }
+    >
+  >(new Map());
+  const gestureRef = useRef<{
+    kind: 'none' | 'single' | 'two' | 'longpress-done';
+    initDist: number;
+    initZoom: number;
+    initPanX: number;
+    initPanY: number;
+    initMidX: number;
+    initMidY: number;
+    lastMidX: number;
+    lastMidY: number;
+    startTime: number;
+    twoMoved: boolean;
+    longPressTimer: number | null;
+  }>({
+    kind: 'none',
+    initDist: 0,
+    initZoom: 1,
+    initPanX: 0,
+    initPanY: 0,
+    initMidX: 0,
+    initMidY: 0,
+    lastMidX: 0,
+    lastMidY: 0,
+    startTime: 0,
+    twoMoved: false,
+    longPressTimer: null,
+  });
 
   const pendingMoveRef = useRef<{ x: number; y: number } | null>(null);
   const rafMoveRef = useRef<number | null>(null);
   const hudHideTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const updateTouch = () => {
+      const coarse = window.matchMedia('(pointer: coarse)').matches;
+      setIsTouchUI(coarse || (window.innerWidth <= 900 && navigator.maxTouchPoints > 0));
+    };
+    window.addEventListener('resize', updateTouch);
+    return () => window.removeEventListener('resize', updateTouch);
+  }, []);
+
+  useEffect(() => {
+    zoomRef.current = zoom;
+  }, [zoom]);
+
+  useEffect(() => {
+    panRef.current = pan;
+  }, [pan]);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -372,6 +458,13 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
     setRemoteCursor('default');
     setHostInputPaused(false);
     setAutoplayBlocked(false);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setDragLock(false);
+    setMobileKbOpen(false);
+    setMobileKbText('');
+    setVirtualCursorScreen(null);
+    touchPointersRef.current.clear();
     void deskBridge.setInputCapture(false);
     if (isFullscreen) {
       setIsFullscreen(false);
@@ -528,6 +621,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (!clientRef.current) return;
+      if (e.target === mobileKbInputRef.current) return;
 
       // Local MacacoDesk shortcuts (intercepted before host)
       if (e.ctrlKey && e.altKey) {
@@ -562,6 +656,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
 
     const onKeyUp = (e: KeyboardEvent) => {
       if (!clientRef.current) return;
+      if (e.target === mobileKbInputRef.current) return;
       if (e.ctrlKey && e.altKey && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'KeyF' || e.code === 'Pause')) {
         e.preventDefault();
         return;
@@ -636,12 +731,47 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
     };
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.clientY <= 10) {
-      revealHudTemporarily();
+  const clampPanForZoom = useCallback((nextX: number, nextY: number, z: number) => {
+    if (z <= 1.01) return { x: 0, y: 0 };
+    const stage = stageRef.current;
+    const w = stage?.clientWidth || window.innerWidth;
+    const h = stage?.clientHeight || window.innerHeight;
+    const maxX = ((z - 1) * w) / 2;
+    const maxY = ((z - 1) * h) / 2;
+    return {
+      x: Math.max(-maxX, Math.min(maxX, nextX)),
+      y: Math.max(-maxY, Math.min(maxY, nextY)),
+    };
+  }, []);
+
+  const syncVirtualCursorOverlay = useCallback(() => {
+    const video = videoRef.current;
+    const stage = stageRef.current;
+    if (!video || !stage) return;
+    const stageRect = stage.getBoundingClientRect();
+    const content = getVideoContentRect(video);
+    if (content.width <= 0 || content.height <= 0) return;
+    const cur = virtualCursorRef.current;
+    setVirtualCursorScreen({
+      x: content.left - stageRect.left + cur.x * content.width,
+      y: content.top - stageRect.top + cur.y * content.height,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!sessionActive || !remoteStream || !isTouchUI) {
+      setVirtualCursorScreen(null);
+      return;
     }
-    const pt = computeNormCoords(e.clientX, e.clientY);
-    if (!pt || !clientRef.current) return;
+    const raf = requestAnimationFrame(syncVirtualCursorOverlay);
+    window.addEventListener('resize', syncVirtualCursorOverlay);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', syncVirtualCursorOverlay);
+    };
+  }, [sessionActive, remoteStream, isTouchUI, zoom, pan, syncVirtualCursorOverlay]);
+
+  const queueMouseMove = useCallback((pt: { x: number; y: number }) => {
     pendingMoveRef.current = pt;
     if (rafMoveRef.current === null) {
       rafMoveRef.current = requestAnimationFrame(() => {
@@ -653,6 +783,133 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
         }
       });
     }
+  }, []);
+
+  const sendClickAt = useCallback((button: number, pt: { x: number; y: number }) => {
+    if (!clientRef.current) return;
+    clientRef.current.sendMouseButton(true, button, pt.x, pt.y);
+    window.setTimeout(() => {
+      clientRef.current?.sendMouseButton(false, button, pt.x, pt.y);
+    }, 28);
+  }, []);
+
+  const sendQuickCombo = useCallback((codes: string[]) => {
+    const cli = clientRef.current;
+    if (!cli || codes.length === 0) return;
+    for (const c of codes) cli.sendKey(c, true);
+    window.setTimeout(() => {
+      for (let i = codes.length - 1; i >= 0; i--) {
+        cli.sendKey(codes[i], false);
+      }
+    }, 35);
+  }, []);
+
+  const handleCycleZoom = () => {
+    const next = zoom < 1.5 ? 2 : zoom < 2.6 ? 3 : 1;
+    setZoom(next);
+    setPan(next === 1 ? { x: 0, y: 0 } : clampPanForZoom(pan.x, pan.y, next));
+    showToast(next === 1 ? 'Zoom 1x' : `Zoom ${next}x (arraste 2 dedos para mover)`);
+  };
+
+  const handleToggleMobileKb = () => {
+    const next = !mobileKbOpen;
+    setMobileKbOpen(next);
+    if (next) {
+      window.setTimeout(() => {
+        mobileKbInputRef.current?.focus();
+      }, 40);
+    } else {
+      mobileKbInputRef.current?.blur();
+      setMobileKbText('');
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') {
+      const map = touchPointersRef.current;
+      const rec = map.get(e.pointerId);
+      if (!rec) return;
+      const stepX = e.clientX - rec.x;
+      const stepY = e.clientY - rec.y;
+      rec.lastX = rec.x;
+      rec.lastY = rec.y;
+      rec.x = e.clientX;
+      rec.y = e.clientY;
+
+      const g = gestureRef.current;
+      if (map.size === 1 && g.kind === 'single') {
+        const totalDist = Math.hypot(rec.x - rec.startX, rec.y - rec.startY);
+        if (totalDist > 10 && g.longPressTimer !== null) {
+          window.clearTimeout(g.longPressTimer);
+          g.longPressTimer = null;
+        }
+        if (touchMode === 'trackpad') {
+          const video = videoRef.current;
+          const content = video ? getVideoContentRect(video) : null;
+          const baseW = Math.max(220, content?.width || window.innerWidth);
+          const baseH = Math.max(160, content?.height || window.innerHeight);
+          const cur = virtualCursorRef.current;
+          const next = {
+            x: Math.max(0, Math.min(1, cur.x + (stepX / baseW) * 1.45)),
+            y: Math.max(0, Math.min(1, cur.y + (stepY / baseH) * 1.45)),
+          };
+          virtualCursorRef.current = next;
+          queueMouseMove(next);
+          syncVirtualCursorOverlay();
+        } else {
+          const pt = computeNormCoords(e.clientX, e.clientY);
+          if (pt) {
+            virtualCursorRef.current = pt;
+            queueMouseMove(pt);
+            syncVirtualCursorOverlay();
+          }
+        }
+      } else if (map.size === 2 && g.kind === 'two') {
+        const pts = Array.from(map.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) / 2;
+        const midY = (pts[0].y + pts[1].y) / 2;
+        const midStepX = midX - g.lastMidX;
+        const midStepY = midY - g.lastMidY;
+        g.lastMidX = midX;
+        g.lastMidY = midY;
+
+        const distDelta = Math.abs(dist - g.initDist);
+        const midTotal = Math.hypot(midX - g.initMidX, midY - g.initMidY);
+        if (distDelta > 12 || midTotal > 10) {
+          g.twoMoved = true;
+        }
+
+        if (distDelta > 16 && g.initDist > 10) {
+          const nextZoom = Math.max(1, Math.min(4, g.initZoom * (dist / g.initDist)));
+          const nextPan = clampPanForZoom(
+            g.initPanX + (midX - g.initMidX),
+            g.initPanY + (midY - g.initMidY),
+            nextZoom
+          );
+          setZoom(nextZoom);
+          setPan(nextPan);
+        } else if (zoomRef.current > 1.05) {
+          const nextPan = clampPanForZoom(
+            panRef.current.x + midStepX,
+            panRef.current.y + midStepY,
+            zoomRef.current
+          );
+          setPan(nextPan);
+        } else if (Math.abs(midStepY) > 1.5 || Math.abs(midStepX) > 1.5) {
+          const cur = virtualCursorRef.current;
+          clientRef.current?.sendWheel(cur.x, cur.y, -midStepX * 2.4, -midStepY * 2.4);
+        }
+      }
+      return;
+    }
+
+    if (e.clientY <= 10) {
+      revealHudTemporarily();
+    }
+    const pt = computeNormCoords(e.clientX, e.clientY);
+    if (!pt || !clientRef.current) return;
+    queueMouseMove(pt);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -660,6 +917,66 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
+
+    if (e.pointerType === 'touch') {
+      if (!isTouchUI) setIsTouchUI(true);
+      const map = touchPointersRef.current;
+      map.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        startX: e.clientX,
+        startY: e.clientY,
+        startTime: Date.now(),
+      });
+
+      const g = gestureRef.current;
+      if (g.longPressTimer !== null) {
+        window.clearTimeout(g.longPressTimer);
+        g.longPressTimer = null;
+      }
+
+      if (map.size === 1) {
+        g.kind = 'single';
+        g.startTime = Date.now();
+        if (touchMode === 'direct') {
+          const pt = computeNormCoords(e.clientX, e.clientY);
+          if (pt) {
+            virtualCursorRef.current = pt;
+            syncVirtualCursorOverlay();
+            if (dragLock) {
+              clientRef.current?.sendMouseButton(true, 0, pt.x, pt.y);
+            } else {
+              g.longPressTimer = window.setTimeout(() => {
+                g.longPressTimer = null;
+                g.kind = 'longpress-done';
+                sendClickAt(2, pt);
+                showToast('Clique direito');
+              }, 430);
+            }
+          }
+        } else if (dragLock) {
+          const cur = virtualCursorRef.current;
+          clientRef.current?.sendMouseButton(true, 0, cur.x, cur.y);
+        }
+      } else if (map.size === 2) {
+        const pts = Array.from(map.values());
+        g.kind = 'two';
+        g.startTime = Date.now();
+        g.initDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        g.initZoom = zoomRef.current;
+        g.initPanX = panRef.current.x;
+        g.initPanY = panRef.current.y;
+        g.initMidX = (pts[0].x + pts[1].x) / 2;
+        g.initMidY = (pts[0].y + pts[1].y) / 2;
+        g.lastMidX = g.initMidX;
+        g.lastMidY = g.initMidY;
+        g.twoMoved = false;
+      }
+      return;
+    }
+
     const pt = computeNormCoords(e.clientX, e.clientY);
     if (!pt || !clientRef.current) return;
     clientRef.current.sendMouseButton(true, e.button, pt.x, pt.y);
@@ -672,6 +989,50 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
         e.currentTarget.releasePointerCapture(e.pointerId);
       }
     } catch {}
+
+    if (e.pointerType === 'touch') {
+      const map = touchPointersRef.current;
+      const rec = map.get(e.pointerId);
+      const g = gestureRef.current;
+      if (g.longPressTimer !== null) {
+        window.clearTimeout(g.longPressTimer);
+        g.longPressTimer = null;
+      }
+
+      if (rec) {
+        const elapsed = Date.now() - rec.startTime;
+        const moved = Math.hypot(e.clientX - rec.startX, e.clientY - rec.startY);
+
+        if (g.kind === 'single' && map.size === 1) {
+          if (dragLock) {
+            const cur = virtualCursorRef.current;
+            clientRef.current?.sendMouseButton(false, 0, cur.x, cur.y);
+          } else if (elapsed < 270 && moved < 14) {
+            if (touchMode === 'trackpad') {
+              sendClickAt(0, virtualCursorRef.current);
+            } else {
+              const pt = computeNormCoords(e.clientX, e.clientY);
+              if (pt) {
+                virtualCursorRef.current = pt;
+                syncVirtualCursorOverlay();
+                sendClickAt(0, pt);
+              }
+            }
+          }
+        } else if (g.kind === 'two' && map.size === 2 && !g.twoMoved && Date.now() - g.startTime < 280) {
+          sendClickAt(2, virtualCursorRef.current);
+          showToast('Clique direito');
+          g.kind = 'longpress-done';
+        }
+      }
+
+      map.delete(e.pointerId);
+      if (map.size === 0) {
+        g.kind = 'none';
+      }
+      return;
+    }
+
     const pt = computeNormCoords(e.clientX, e.clientY);
     if (!pt || !clientRef.current) return;
     clientRef.current.sendMouseButton(false, e.button, pt.x, pt.y);
@@ -711,9 +1072,44 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
 
   /* ======================= Active Client Viewport ======================= */
   if (sessionActive) {
+    const mobileQuickKeys: { label: string; codes: string[] }[] = [
+      { label: 'Esc', codes: ['Escape'] },
+      { label: 'Tab', codes: ['Tab'] },
+      { label: 'Ctrl+C', codes: ['ControlLeft', 'KeyC'] },
+      { label: 'Ctrl+V', codes: ['ControlLeft', 'KeyV'] },
+      { label: 'Ctrl+Z', codes: ['ControlLeft', 'KeyZ'] },
+      { label: 'Ctrl+A', codes: ['ControlLeft', 'KeyA'] },
+      { label: 'Espaço', codes: ['Space'] },
+      { label: 'Enter', codes: ['Enter'] },
+      { label: '⌫', codes: ['Backspace'] },
+      { label: 'Del', codes: ['Delete'] },
+      { label: 'Win', codes: ['MetaLeft'] },
+      { label: '◀', codes: ['ArrowLeft'] },
+      { label: '▼', codes: ['ArrowDown'] },
+      { label: '▲', codes: ['ArrowUp'] },
+      { label: '▶', codes: ['ArrowRight'] },
+    ];
+
     return (
-      <div className="mdesk-viewport">
+      <div className={`mdesk-viewport ${isTouchUI ? 'is-touch' : ''}`}>
         <div className="mdesk-hud-hotspot" onMouseEnter={revealHudTemporarily} />
+
+        {/* Always-reachable mobile HUD toggle pill when HUD is hidden */}
+        {isTouchUI && !hudVisible && !hudPinned && (
+          <button
+            type="button"
+            className="mdesk-mobile-menu-pill"
+            onClick={() => {
+              setHudVisible(true);
+              setHudPinned(true);
+            }}
+            aria-label="Mostrar barra de controle"
+          >
+            <SlidersHorizontal size={14} color="var(--banana)" />
+            <span>M{activeRemoteMon + 1}</span>
+            {stats ? <span className="num">{stats.rttMs}ms</span> : null}
+          </button>
+        )}
 
         <header
           className={`mdesk-hud ${hudVisible || hudPinned ? 'visible' : ''}`}
@@ -722,7 +1118,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
             setHudVisible(true);
           }}
           onMouseLeave={() => {
-            if (!hudPinned) revealHudTemporarily();
+            if (!hudPinned && !isTouchUI) revealHudTemporarily();
           }}
         >
           <div className="mdesk-hud-group">
@@ -779,7 +1175,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
               onClick={() => void handlePushClipboard()}
               title="Enviar texto copiado daqui para o PC remoto"
             >
-              <ClipboardPaste size={14} /> Enviar
+              <ClipboardPaste size={14} /> <span className="mdesk-hud-label">Enviar</span>
             </button>
             <button
               type="button"
@@ -787,7 +1183,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
               onClick={handlePullClipboard}
               title="Puxar texto copiado do PC remoto para cá"
             >
-              <ClipboardCopy size={14} /> Puxar
+              <ClipboardCopy size={14} /> <span className="mdesk-hud-label">Puxar</span>
             </button>
 
             <button
@@ -812,15 +1208,30 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
             >
               {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
-            <button
-              type="button"
-              className={`mdesk-hud-icon ${hudPinned ? 'active' : ''}`}
-              onClick={() => setHudPinned((v) => !v)}
-              title={hudPinned ? 'Desafixar barra' : 'Fixar barra no topo'}
-              aria-label="Fixar barra"
-            >
-              {hudPinned ? <PinOff size={15} /> : <Pin size={15} />}
-            </button>
+            {isTouchUI ? (
+              <button
+                type="button"
+                className="mdesk-hud-icon"
+                onClick={() => {
+                  setHudPinned(false);
+                  setHudVisible(false);
+                }}
+                title="Recolher barra"
+                aria-label="Recolher barra"
+              >
+                <ChevronUp size={15} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={`mdesk-hud-icon ${hudPinned ? 'active' : ''}`}
+                onClick={() => setHudPinned((v) => !v)}
+                title={hudPinned ? 'Desafixar barra' : 'Fixar barra no topo'}
+                aria-label="Fixar barra"
+              >
+                {hudPinned ? <PinOff size={15} /> : <Pin size={15} />}
+              </button>
+            )}
             <button
               type="button"
               className="mdesk-hud-btn danger"
@@ -839,11 +1250,30 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
           onPointerMove={handlePointerMove}
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
-          onPointerCancel={() => clientRef.current?.releaseAll()}
+          onPointerCancel={(e) => {
+            touchPointersRef.current.delete(e.pointerId);
+            if (touchPointersRef.current.size === 0) {
+              gestureRef.current.kind = 'none';
+            }
+            clientRef.current?.releaseAll();
+          }}
           onContextMenu={(e) => e.preventDefault()}
         >
           {remoteStream ? (
-            <video ref={videoRef} className="mdesk-video" playsInline autoPlay />
+            <div
+              className="mdesk-video-layer"
+              style={{
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+              }}
+            >
+              <video
+                ref={videoRef}
+                className="mdesk-video"
+                playsInline
+                autoPlay
+                onLoadedMetadata={syncVirtualCursorOverlay}
+              />
+            </div>
           ) : (
             <div className="mdesk-connecting">
               <LoaderCircle size={26} className="spin" color="var(--banana)" />
@@ -857,6 +1287,17 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                 Cancelar
               </button>
             </div>
+          )}
+
+          {/* Virtual cursor indicator for mobile Trackpad / Touch */}
+          {isTouchUI && remoteStream && virtualCursorScreen && (
+            <span
+              className={`mdesk-virtual-cursor ${dragLock ? 'dragging' : ''}`}
+              style={{
+                transform: `translate3d(${virtualCursorScreen.x}px, ${virtualCursorScreen.y}px, 0)`,
+              }}
+              aria-hidden="true"
+            />
           )}
 
           {autoplayBlocked && remoteStream && (
@@ -882,6 +1323,179 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
             </div>
           )}
         </div>
+
+        {/* Mobile Virtual Keyboard Bar + Quick Special Keys */}
+        {isTouchUI && remoteStream && mobileKbOpen && (
+          <div className="mdesk-mobile-kb-wrap" onPointerDown={(e) => e.stopPropagation()}>
+            <div className="mdesk-quick-keys">
+              {mobileQuickKeys.map((k) => (
+                <button
+                  key={k.label}
+                  type="button"
+                  className="mdesk-qkey-btn"
+                  onClick={() => sendQuickCombo(k.codes)}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <div className="mdesk-mobile-kb-row">
+              <input
+                ref={mobileKbInputRef}
+                type="text"
+                className="mdesk-mobile-kb-input"
+                placeholder="Digite aqui para enviar ao PC..."
+                value={mobileKbText}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                onCompositionStart={() => {
+                  mobileComposingRef.current = true;
+                }}
+                onCompositionEnd={(e) => {
+                  mobileComposingRef.current = false;
+                  const val = e.currentTarget.value;
+                  if (val) {
+                    clientRef.current?.sendText(val);
+                    setMobileKbText('');
+                  }
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (mobileComposingRef.current) {
+                    setMobileKbText(val);
+                    return;
+                  }
+                  if (val) {
+                    clientRef.current?.sendText(val);
+                    setMobileKbText('');
+                  } else {
+                    setMobileKbText('');
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Backspace' && !mobileKbText) {
+                    e.preventDefault();
+                    sendQuickCombo(['Backspace']);
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (mobileKbText) {
+                      clientRef.current?.sendText(mobileKbText);
+                      setMobileKbText('');
+                    }
+                    sendQuickCombo(['Enter']);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="mdesk-dock-btn"
+                onClick={() => sendQuickCombo(['Backspace'])}
+                aria-label="Apagar"
+              >
+                ⌫
+              </button>
+              <button
+                type="button"
+                className="mdesk-dock-btn"
+                onClick={() => {
+                  setMobileKbOpen(false);
+                  mobileKbInputRef.current?.blur();
+                }}
+                aria-label="Fechar teclado"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Bottom Touch Action Dock */}
+        {isTouchUI && remoteStream && (
+          <div className="mdesk-mobile-dock-shell" onPointerDown={(e) => e.stopPropagation()}>
+            {mobileDockOpen ? (
+              <div className="mdesk-mobile-dock">
+                <button
+                  type="button"
+                  className={`mdesk-dock-btn ${mobileKbOpen ? 'active' : ''}`}
+                  onClick={handleToggleMobileKb}
+                >
+                  <Keyboard size={15} />
+                  <span>Teclado</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mdesk-dock-btn ${touchMode === 'trackpad' ? 'active' : ''}`}
+                  onClick={() => {
+                    const next = touchMode === 'trackpad' ? 'direct' : 'trackpad';
+                    setTouchMode(next);
+                    showToast(
+                      next === 'trackpad'
+                        ? 'Modo Trackpad (arraste 1 dedo · toque p/ clicar)'
+                        : 'Modo Toque Direto (toque onde quiser clicar)'
+                    );
+                  }}
+                >
+                  {touchMode === 'trackpad' ? <MousePointer size={15} /> : <Hand size={15} />}
+                  <span>{touchMode === 'trackpad' ? 'Trackpad' : 'Toque'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="mdesk-dock-btn"
+                  onClick={() => {
+                    sendClickAt(2, virtualCursorRef.current);
+                    showToast('Clique direito');
+                  }}
+                >
+                  <MousePointerClick size={15} />
+                  <span>Dir.</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mdesk-dock-btn ${dragLock ? 'active' : ''}`}
+                  onClick={() => {
+                    const next = !dragLock;
+                    setDragLock(next);
+                    if (!next) clientRef.current?.releaseAll();
+                    showToast(next ? 'Arrastar ativado (1 dedo segura e move)' : 'Arrastar desativado');
+                  }}
+                >
+                  <Hand size={15} />
+                  <span>Arrastar</span>
+                </button>
+                <button
+                  type="button"
+                  className={`mdesk-dock-btn ${zoom > 1.05 ? 'active' : ''}`}
+                  onClick={handleCycleZoom}
+                >
+                  <ZoomIn size={15} />
+                  <span className="num">{zoom.toFixed(zoom % 1 === 0 ? 0 : 1)}x</span>
+                </button>
+                <button
+                  type="button"
+                  className="mdesk-dock-icon"
+                  onClick={() => setMobileDockOpen(false)}
+                  aria-label="Recolher controles"
+                  title="Recolher controles"
+                >
+                  <ChevronDown size={15} />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="mdesk-mobile-dock-pill"
+                onClick={() => setMobileDockOpen(true)}
+                aria-label="Mostrar controles touch"
+              >
+                <Keyboard size={14} color="var(--banana)" />
+                <span>Controles</span>
+                <ChevronUp size={14} />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -963,9 +1577,9 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
       )}
 
       <main className="mdesk-main">
-        <div className="mdesk-grid">
+        <div className={`mdesk-grid ${!isDesktop ? 'client-first' : ''}`}>
           {/* LEFT COLUMN — HOST */}
-          <section className="mdesk-card">
+          <section className="mdesk-card mdesk-card-host">
             <header className="mdesk-card-head">
               <div className="mdesk-card-title">
                 <Monitor size={17} color="var(--banana)" />
@@ -1177,7 +1791,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
           </section>
 
           {/* RIGHT COLUMN — CLIENT */}
-          <section className="mdesk-card">
+          <section className="mdesk-card mdesk-card-client">
             <header className="mdesk-card-head">
               <div className="mdesk-card-title">
                 <Laptop size={17} color="var(--banana)" />
@@ -1333,6 +1947,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                 <div className="input-row">
                   <input
                     className="input num"
+                    inputMode="numeric"
                     placeholder="XXX-XXX"
                     value={supportCodeInput}
                     onChange={(e) => setSupportCodeInput(formatSupportCode(e.target.value))}
@@ -1444,10 +2059,18 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
               </div>
 
               <div className="mdesk-shortcuts-hint">
-                <span>
-                  Atalhos na sessão: <strong>Ctrl+Alt+1/2/3</strong> trocar monitor ·{' '}
-                  <strong>Ctrl+Alt+F</strong> tela cheia · <strong>Ctrl+Alt+Pause</strong> sair
-                </span>
+                {isTouchUI ? (
+                  <span>
+                    No celular: <strong>1 dedo</strong> move o cursor · <strong>toque</strong>{' '}
+                    clica · <strong>2 dedos</strong> clique direito / scroll · <strong>pinça</strong>{' '}
+                    dá zoom
+                  </span>
+                ) : (
+                  <span>
+                    Atalhos na sessão: <strong>Ctrl+Alt+1/2/3</strong> trocar monitor ·{' '}
+                    <strong>Ctrl+Alt+F</strong> tela cheia · <strong>Ctrl+Alt+Pause</strong> sair
+                  </span>
+                )}
               </div>
             </div>
           </section>

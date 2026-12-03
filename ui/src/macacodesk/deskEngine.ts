@@ -665,6 +665,9 @@ export class MacacoDeskHost {
         case 'ku':
           if (!paused) deskBridge.sendKey(msg.c, false);
           break;
+        case 'txt':
+          if (!paused && msg.text) deskBridge.sendTypeText(msg.text);
+          break;
         case 'rel':
           await deskBridge.releaseAllInputs();
           break;
@@ -1163,6 +1166,11 @@ export class MacacoDeskClient {
 
   public sendKey(code: string, down: boolean): void {
     this.sendReliable({ t: down ? 'kd' : 'ku', c: code });
+  }
+
+  public sendText(text: string): void {
+    if (!text) return;
+    this.sendReliable({ t: 'txt', text });
   }
 
   public releaseAll(): void {

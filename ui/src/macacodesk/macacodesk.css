@@ -635,6 +635,17 @@
   display: grid;
   place-items: center;
   position: relative;
+  overflow: hidden;
+}
+
+.mdesk-video-layer {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
 }
 
 .mdesk-video {
@@ -643,6 +654,216 @@
   object-fit: contain;
   display: block;
   pointer-events: none;
+}
+
+/* Mobile Virtual Cursor Dot (Trackpad / Touch feedback) */
+.mdesk-virtual-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  margin-top: -10px;
+  border-radius: 50%;
+  border: 2px solid var(--banana);
+  background: rgba(245, 200, 66, 0.24);
+  box-shadow:
+    0 0 0 1.5px rgba(10, 8, 6, 0.85),
+    0 0 12px rgba(245, 200, 66, 0.55);
+  pointer-events: none;
+  z-index: 28;
+  will-change: transform;
+}
+
+.mdesk-virtual-cursor::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  background: #fff6d6;
+}
+
+.mdesk-virtual-cursor.dragging {
+  border-color: var(--leaf);
+  background: rgba(141, 191, 106, 0.35);
+  box-shadow:
+    0 0 0 2px rgba(10, 8, 6, 0.9),
+    0 0 16px rgba(141, 191, 106, 0.75);
+}
+
+/* Always-reachable Mobile HUD Toggle Pill */
+.mdesk-mobile-menu-pill {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  right: 10px;
+  z-index: 41;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.82);
+  backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 245, 224, 0.16);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.52);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Mobile Virtual Keyboard + Quick Special Keys Bar */
+.mdesk-mobile-kb-wrap {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 14px;
+  background: rgba(20, 16, 12, 0.92);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 245, 224, 0.16);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.65);
+}
+
+.mdesk-quick-keys {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.mdesk-quick-keys::-webkit-scrollbar {
+  display: none;
+}
+
+.mdesk-qkey-btn {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: rgba(38, 32, 24, 0.9);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mdesk-qkey-btn:active {
+  background: var(--banana);
+  color: var(--on-banana);
+}
+
+.mdesk-mobile-kb-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mdesk-mobile-kb-input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(245, 200, 66, 0.45);
+  background: rgba(12, 10, 8, 0.9);
+  color: var(--text);
+  font-size: 16px;
+  outline: none;
+  user-select: text;
+}
+
+/* Mobile Bottom Touch Dock */
+.mdesk-mobile-dock-shell {
+  position: absolute;
+  left: 50%;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100% - 16px);
+  z-index: 42;
+}
+
+.mdesk-mobile-dock {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 6px;
+  border-radius: 14px;
+  background: rgba(20, 16, 12, 0.86);
+  backdrop-filter: blur(22px) saturate(150%);
+  border: 1px solid rgba(255, 245, 224, 0.15);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 224, 0.14),
+    0 14px 34px rgba(0, 0, 0, 0.62);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mdesk-mobile-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.mdesk-dock-btn {
+  flex-shrink: 0;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(36, 31, 24, 0.88);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.mdesk-dock-btn.active {
+  background: rgba(245, 200, 66, 0.18);
+  border-color: rgba(245, 200, 66, 0.55);
+  color: var(--banana);
+}
+
+.mdesk-dock-icon {
+  flex-shrink: 0;
+  width: 36px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(36, 31, 24, 0.88);
+  color: var(--text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.mdesk-mobile-dock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.82);
+  backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 245, 224, 0.16);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .mdesk-connecting {
@@ -701,19 +922,67 @@
 }
 
 @media (max-width: 860px) {
+  .mdesk-topbar {
+    padding: env(safe-area-inset-top) 12px 0;
+    min-height: calc(52px + env(safe-area-inset-top));
+    height: auto;
+  }
   .mdesk-grid {
     grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .mdesk-grid.client-first .mdesk-card-client {
+    order: -1;
   }
   .mdesk-main {
+    padding: 12px 12px max(22px, env(safe-area-inset-bottom));
+    -webkit-overflow-scrolling: touch;
+  }
+  .mdesk-card {
+    padding: 16px;
+    gap: 14px;
+  }
+  .mdesk-browser-notice {
     padding: 14px;
+    gap: 6px;
+  }
+  .mdesk-browser-notice h3 {
+    font-size: 14.5px;
+  }
+  .mdesk-browser-notice p {
+    font-size: 12.5px;
+  }
+  .mdesk-hud {
+    top: max(8px, env(safe-area-inset-top));
+    max-width: calc(100% - 16px);
+    padding: 6px 8px;
+    gap: 8px;
+  }
+  .mdesk-hud-btn,
+  .mdesk-hud-icon {
+    height: 34px;
+  }
+  .mdesk-hud-icon {
+    width: 34px;
+  }
+  .mdesk-mon-btn,
+  .mdesk-preset-btn {
+    height: 30px;
+    padding: 0 9px;
+  }
+  .mdesk-toast {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    right: 50%;
+    transform: translateX(50%);
+    white-space: nowrap;
+    max-width: calc(100% - 24px);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
 @media (max-width: 560px) {
-  .mdesk-topbar {
-    padding: 0 12px;
-  }
-  .mdesk-brand span {
+  .mdesk-brand > div span {
     display: none;
   }
   .mdesk-user-chip {
@@ -722,7 +991,27 @@
   .mdesk-two-col {
     grid-template-columns: 1fr;
   }
-  .mdesk-card {
-    padding: 16px;
+  .mdesk-host-row {
+    flex-wrap: wrap;
+  }
+  .mdesk-host-row .btn {
+    height: 36px !important;
+    padding: 0 14px !important;
+  }
+  .mdesk-hud-label {
+    display: none;
+  }
+  .mdesk-hud-title {
+    max-width: 96px;
+  }
+  .mdesk-route-pill {
+    display: none;
+  }
+  .mdesk-dock-btn {
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .mdesk-audio-pill {
+    bottom: calc(64px + env(safe-area-inset-bottom));
   }
 }
