@@ -158,6 +158,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
   const [activeRemoteMon, setActiveRemoteMon] = useState(0);
   const [remoteCursor, setRemoteCursor] = useState('default');
   const [hostInputPaused, setHostInputPaused] = useState(false);
+  const [hostDesktopLocked, setHostDesktopLocked] = useState(false);
   const [activePreset, setActivePreset] = useState<DeskPresetKey>(clientPreset);
   const [stats, setStats] = useState<DeskStats | null>(null);
   const [muted, setMuted] = useState(false);
@@ -513,6 +514,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
     setStats(null);
     setRemoteCursor('default');
     setHostInputPaused(false);
+    setHostDesktopLocked(false);
     setAutoplayBlocked(false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
@@ -558,8 +560,9 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
           setActiveRemoteMon(active);
         },
         onCursorShape: setRemoteCursor,
-        onHostState: (paused, nextPreset) => {
+        onHostState: (paused, nextPreset, locked) => {
           setHostInputPaused(paused);
+          if (typeof locked === 'boolean') setHostDesktopLocked(locked);
           if (nextPreset) setActivePreset(nextPreset);
         },
         onClipboardData: async (text) => {
@@ -1201,6 +1204,9 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
             )}
             {hostInputPaused && (
               <span className="mdesk-paused-pill">Controle pausado pelo dono</span>
+            )}
+            {hostDesktopLocked && (
+              <span className="mdesk-paused-pill">Windows bloqueado (Lock Screen / UAC)</span>
             )}
           </div>
 

@@ -138,7 +138,7 @@ export type DeskReliableMessage =
   | { t: 'cb-data'; text: string }
   | { t: 'cur'; s: string }
   | { t: 'mons'; list: DeskMonitorInfo[]; active: number }
-  | { t: 'state'; paused: boolean; preset?: DeskPresetKey };
+  | { t: 'state'; paused: boolean; preset?: DeskPresetKey; locked?: boolean };
 
 export type DeskSignalPayload =
   | {

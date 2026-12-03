@@ -473,17 +473,22 @@ private:
             Microsoft::WRL::ComPtr<IDXGIResource> res;
             HRESULT hr = dc.dupl->AcquireNextFrame(8, &info, &res);
 
-            if (hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_INVALID_CALL) {
-                // Fullscreen game switched display mode / Exclusive Flip! Reacquire immediately.
+            if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
+                // Screen didn't change this tick; keep stream alive via nativeBridge keepalive
+            } else if (FAILED(hr)) {
+                // Recover cleanly from ACCESS_LOST, INVALID_CALL, E_ACCESSDENIED (lock/UAC), DEVICE_REMOVED, etc.
                 ready = false;
                 continue;
-            }
-
-            if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
-                // Screen didn't change this tick; keep stream alive if we haven't emitted in a bit
             } else if (SUCCEEDED(hr) && res) {
                 Microsoft::WRL::ComPtr<ID3D11Texture2D> acquiredTex;
                 if (SUCCEEDED(res.As(&acquiredTex)) && acquiredTex) {
+                    D3D11_TEXTURE2D_DESC td{};
+                    acquiredTex->GetDesc(&td);
+                    if (td.Width != dc.srcW || td.Height != dc.srcH) {
+                        dc.dupl->ReleaseFrame();
+                        ready = false;
+                        continue;
+                    }
                     if (dc.outFormat == FormatNV12 && dc.vp && dc.vpInView && dc.vpOutView && dc.inCopyTex) {
                         dc.ctx->CopyResource(dc.inCopyTex.Get(), acquiredTex.Get());
                         D3D11_VIDEO_PROCESSOR_STREAM stream{};

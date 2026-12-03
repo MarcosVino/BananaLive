@@ -490,10 +490,29 @@ public:
 
     void SetKeepAwake(bool enable) {
         if (enable) {
-            SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+            // ES_DISPLAY_REQUIRED prevents both monitor DPMS sleep AND automatic screen lock while Host is active
+            SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
         } else {
             SetThreadExecutionState(ES_CONTINUOUS);
         }
+    }
+
+    bool IsInputDesktopBlocked() const {
+        HDESK hDesk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+        if (!hDesk) {
+            // Secure desktop (Windows Lock Screen / UAC) denies OpenInputDesktop from standard user processes
+            return true;
+        }
+        wchar_t name[128]{};
+        DWORD needed = 0;
+        bool blocked = false;
+        if (GetUserObjectInformationW(hDesk, UOI_NAME, name, sizeof(name), &needed)) {
+            if (_wcsicmp(name, L"Default") != 0) {
+                blocked = true;
+            }
+        }
+        CloseDesktop(hDesk);
+        return blocked;
     }
 
     std::wstring GetMachineName() const {

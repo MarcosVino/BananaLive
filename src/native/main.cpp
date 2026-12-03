@@ -850,7 +850,11 @@ private:
 
         if (cmd == L"deskGetCursorShape") {
             std::wstring shape = m_deskInput.GetCursorShapeName();
-            ReplySuccess(reqId, L"{\"shape\":\"" + json_mini::JsonEscape(shape) + L"\"}");
+            bool locked = m_deskInput.IsInputDesktopBlocked();
+            ReplySuccess(
+                reqId,
+                L"{\"shape\":\"" + json_mini::JsonEscape(shape) +
+                L"\",\"locked\":" + (locked ? L"true" : L"false") + L"}");
             return;
         }
 

@@ -163,13 +163,13 @@ class DeskBridge {
     }
   }
 
-  public async getCursorShape(): Promise<string> {
-    if (!this.isDesktopApp) return 'default';
+  public async getCursorStatus(): Promise<{ shape: string; locked: boolean }> {
+    if (!this.isDesktopApp) return { shape: 'default', locked: false };
     try {
-      const res = await this.callDesk<{ shape: string }>('deskGetCursorShape', {}, 1200);
-      return res?.shape || 'default';
+      const res = await this.callDesk<{ shape: string; locked?: boolean }>('deskGetCursorShape', {}, 1200);
+      return { shape: res?.shape || 'default', locked: Boolean(res?.locked) };
     } catch {
-      return 'default';
+      return { shape: 'default', locked: false };
     }
   }
 

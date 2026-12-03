@@ -184,6 +184,7 @@ export class MacacoDeskHost {
 
   private cursorTimer: number | null = null;
   private lastCursorShape = 'default';
+  private lastDesktopLocked = false;
 
   constructor(
     opts: {
@@ -619,15 +620,25 @@ export class MacacoDeskHost {
   private startCursorPolling() {
     this.stopCursorPolling();
     this.lastCursorShape = 'default';
+    this.lastDesktopLocked = false;
     let inFlight = false;
     this.cursorTimer = window.setInterval(async () => {
       if (inFlight || !this.activeSession || !this.reliableDc || this.reliableDc.readyState !== 'open') return;
       inFlight = true;
       try {
-        const shape = await deskBridge.getCursorShape();
-        if (shape && shape !== this.lastCursorShape) {
-          this.lastCursorShape = shape;
-          this.sendReliable({ t: 'cur', s: shape });
+        const cur = await deskBridge.getCursorStatus();
+        if (cur.shape && cur.shape !== this.lastCursorShape) {
+          this.lastCursorShape = cur.shape;
+          this.sendReliable({ t: 'cur', s: cur.shape });
+        }
+        if (cur.locked !== this.lastDesktopLocked) {
+          this.lastDesktopLocked = cur.locked;
+          this.sendReliable({
+            t: 'state',
+            paused: this.activeSession.inputPaused,
+            preset: this.activeSession.preset,
+            locked: cur.locked,
+          });
         }
       } finally {
         inFlight = false;
@@ -801,7 +812,7 @@ export interface DeskClientCallbacks {
   onRemoteStream: (stream: MediaStream) => void;
   onMonitors: (monitors: DeskMonitorInfo[], activeIndex: number) => void;
   onCursorShape: (shape: string) => void;
-  onHostState: (paused: boolean, preset?: DeskPresetKey) => void;
+  onHostState: (paused: boolean, preset?: DeskPresetKey, locked?: boolean) => void;
   onClipboardData: (text: string) => void;
   onStats: (stats: DeskStats) => void;
   onDisconnected: (reason: string) => void;
@@ -1050,7 +1061,7 @@ export class MacacoDeskClient {
         this.activeMonitor = msg.active;
         this.cb.onMonitors(msg.list || [], msg.active);
       } else if (msg.t === 'state') {
-        this.cb.onHostState(Boolean(msg.paused), msg.preset);
+        this.cb.onHostState(Boolean(msg.paused), msg.preset, Boolean(msg.locked));
       } else if (msg.t === 'cb-data') {
         this.cb.onClipboardData(msg.text || '');
       }
