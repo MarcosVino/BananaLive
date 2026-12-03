@@ -77,6 +77,7 @@ export interface DeskHostPrefs {
   pin: string;
   audioMode: DeskAudioOption;
   keepAwake: boolean;
+  autoHost: boolean;
 }
 
 export interface DeskOnlineHost {

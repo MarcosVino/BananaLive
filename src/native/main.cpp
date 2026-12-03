@@ -861,6 +861,12 @@ private:
             return;
         }
 
+        if (cmd == L"deskSetHostActive") {
+            m_deskHostActive = json_mini::ExtractBool(json, L"active", false);
+            ReplySuccess(reqId, std::wstring(L"{\"active\":") + (m_deskHostActive ? L"true" : L"false") + L"}");
+            return;
+        }
+
         if (cmd == L"deskSetInputCapture") {
             m_deskSuppressEscape = json_mini::ExtractBool(json, L"active", false);
             ReplySuccess(reqId, std::wstring(L"{\"active\":") + (m_deskSuppressEscape ? L"true" : L"false") + L"}");
@@ -944,36 +950,85 @@ private:
     }
 
     void ResizeWebView() {
-        if (!m_controller) return;
+        if (!m_controller || !m_hwnd) return;
+        // Never shrink WebView2 bounds to 0x0 on minimize/hide — WebView2 suspends JS & WebMessage IPC when 0x0!
+        if (IsIconic(m_hwnd) || m_trayActive) return;
         RECT bounds{};
         GetClientRect(m_hwnd, &bounds);
+        if ((bounds.right - bounds.left) < 64 || (bounds.bottom - bounds.top) < 64) return;
         m_controller->put_Bounds(bounds);
     }
 
     void MinimizeToTray() {
-        if (!m_hwnd) return;
-        if (!m_trayActive) {
-            NOTIFYICONDATAW nid{};
-            nid.cbSize = sizeof(nid);
-            nid.hWnd = m_hwnd;
-            nid.uID = 1;
-            nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-            nid.uCallbackMessage = WM_APP_TRAY_ICON;
-            nid.hIcon = LoadIconW(m_hInst, MAKEINTRESOURCEW(101));
-            wcsncpy_s(nid.szTip, L"MacacoLive / MacacoDesk (Ativo em segundo plano)", _TRUNCATE);
-            if (Shell_NotifyIconW(NIM_ADD, &nid)) {
-                m_trayActive = true;
-            }
+        if (!m_hwnd || m_trayActive) return;
+        if (IsIconic(m_hwnd)) {
+            ShowWindow(m_hwnd, SW_RESTORE);
         }
-        ShowWindow(m_hwnd, SW_HIDE);
+        GetWindowRect(m_hwnd, &m_preTrayRect);
+        m_preTrayExStyle = static_cast<DWORD>(GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE));
+
+        NOTIFYICONDATAW nid{};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = m_hwnd;
+        nid.uID = 1;
+        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        nid.uCallbackMessage = WM_APP_TRAY_ICON;
+        nid.hIcon = LoadIconW(m_hInst, MAKEINTRESOURCEW(101));
+        wcsncpy_s(nid.szTip, L"MacacoLive / MacacoDesk (Ativo em segundo plano)", _TRUNCATE);
+        if (Shell_NotifyIconW(NIM_ADD, &nid)) {
+            m_trayActive = true;
+        }
+
+        // Park off-screen as a WS_EX_TOOLWINDOW instead of SW_HIDE!
+        // Result: invisible on screen, removed from Taskbar & Alt-Tab, while WebView2 stays 100% VISIBLE & UNSUSPENDED
+        // so WebMessage IPC (mouse/keyboard), DXGI video, and WASAPI audio NEVER freeze!
+        DWORD toolEx = (m_preTrayExStyle | WS_EX_TOOLWINDOW) & ~WS_EX_APPWINDOW;
+        SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, toolEx);
+        int w = std::max(640, static_cast<int>(m_preTrayRect.right - m_preTrayRect.left));
+        int h = std::max(400, static_cast<int>(m_preTrayRect.bottom - m_preTrayRect.top));
+        SetWindowPos(
+            m_hwnd,
+            HWND_BOTTOM,
+            -32000,
+            -32000,
+            w,
+            h,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        if (m_controller) {
+            m_controller->put_IsVisible(TRUE);
+        }
     }
 
     void RestoreFromTray() {
         if (!m_hwnd) return;
+        bool wasTray = m_trayActive;
         RemoveTrayIcon();
+        if (wasTray) {
+            SetWindowLongPtrW(m_hwnd, GWL_EXSTYLE, m_preTrayExStyle);
+            int w = std::max(640, static_cast<int>(m_preTrayRect.right - m_preTrayRect.left));
+            int h = std::max(400, static_cast<int>(m_preTrayRect.bottom - m_preTrayRect.top));
+            int x = m_preTrayRect.left;
+            int y = m_preTrayRect.top;
+            if (x < -10000 || y < -10000) {
+                x = 120;
+                y = 80;
+            }
+            SetWindowPos(
+                m_hwnd,
+                m_isAlwaysOnTop ? HWND_TOPMOST : HWND_TOP,
+                x,
+                y,
+                w,
+                h,
+                SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        }
         ShowWindow(m_hwnd, SW_SHOW);
         ShowWindow(m_hwnd, SW_RESTORE);
         SetForegroundWindow(m_hwnd);
+        if (m_controller) {
+            m_controller->put_IsVisible(TRUE);
+        }
+        ResizeWebView();
     }
 
     void RemoveTrayIcon() {
@@ -1019,8 +1074,19 @@ private:
 
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         switch (msg) {
+            case WM_SYSCOMMAND:
+                // When MacacoDesk Host is active, intercept normal Minimize (_) and park in the non-suspended Tray
+                // so Windows never iconic-minimizes the window and WebView2 IPC never freezes!
+                if ((wParam & 0xFFF0) == SC_MINIMIZE && m_deskHostActive) {
+                    MinimizeToTray();
+                    return 0;
+                }
+                break;
+
             case WM_SIZE:
-                ResizeWebView();
+                if (wParam != SIZE_MINIMIZED) {
+                    ResizeWebView();
+                }
                 return 0;
 
             case WM_GETMINMAXINFO: {
@@ -1121,7 +1187,10 @@ private:
     std::unique_ptr<DxgiCaptureService> m_dxgiService;
     macacodesk::MacacoDeskInputService m_deskInput;
     bool m_deskSuppressEscape = false;
+    bool m_deskHostActive = false;
     bool m_trayActive = false;
+    RECT m_preTrayRect{120, 80, 1400, 860};
+    DWORD m_preTrayExStyle = 0;
 };
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {

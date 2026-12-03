@@ -180,6 +180,13 @@ class DeskBridge {
     } catch {}
   }
 
+  public async setHostActive(active: boolean): Promise<void> {
+    if (!this.isDesktopApp) return;
+    try {
+      await this.callDesk('deskSetHostActive', { active }, 2000);
+    } catch {}
+  }
+
   public async setInputCapture(active: boolean): Promise<void> {
     if (!this.isDesktopApp) return;
     try {

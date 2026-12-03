@@ -47,6 +47,7 @@ import { RoomChat } from './components/RoomChat';
 import { ServerLobby } from './components/ServerLobby';
 import { ShareModal } from './components/ShareModal';
 import { MacacoDeskView } from './macacodesk/MacacoDeskView';
+import { shouldAutoStartDeskHost } from './macacodesk/deskSignaling';
 import {
   buildQuickRoomUrl,
   buildServerInviteUrl,
@@ -105,7 +106,7 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '1.9.1';
+const APP_VERSION = '1.9.2';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/MacacoLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 
@@ -245,6 +246,7 @@ function renderChannelKindIcon(kind: ServerChannelRecord['channel_kind']) {
 
 export function App() {
   const [deskOpen, setDeskOpen] = useState(false);
+  const autoDeskBootedRef = useRef(false);
 
   // Supabase Auth & Discord-style Servers + Saved Rooms
   const [user, setUser] = useState<User | null>(null);
@@ -283,6 +285,14 @@ export function App() {
   // Room & Joining
   const [inRoom, setInRoom] = useState(false);
   const [joining, setJoining] = useState(false);
+
+  useEffect(() => {
+    if (!nativeBridge.isDesktopApp || !authReady || !user || inRoom || autoDeskBootedRef.current) return;
+    autoDeskBootedRef.current = true;
+    if (shouldAutoStartDeskHost()) {
+      setDeskOpen(true);
+    }
+  }, [authReady, user, inRoom]);
   const [joinError, setJoinError] = useState('');
 
   const [nickname, setNickname] = useState(() => localStorage.getItem('ml_nick') || '');

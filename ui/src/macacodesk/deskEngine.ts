@@ -488,8 +488,12 @@ export class MacacoDeskHost {
     presetKey: DeskPresetKey
   ): Promise<void> {
     try {
-      const info = await deskBridge.getMachineInfo();
-      if (info.monitors.length > 0) this.monitors = info.monitors;
+      try {
+        const info = await deskBridge.getMachineInfo();
+        if (info.monitors.length > 0) this.monitors = info.monitors;
+      } catch {
+        // Non-fatal: keep cached monitors so a transient IPC hiccup never blocks connecting
+      }
 
       const primaryMon = this.monitors.find((m) => m.primary) || this.monitors[0];
       const startMonitor = primaryMon ? primaryMon.index : 0;
@@ -615,12 +619,18 @@ export class MacacoDeskHost {
   private startCursorPolling() {
     this.stopCursorPolling();
     this.lastCursorShape = 'default';
+    let inFlight = false;
     this.cursorTimer = window.setInterval(async () => {
-      if (!this.activeSession || !this.reliableDc || this.reliableDc.readyState !== 'open') return;
-      const shape = await deskBridge.getCursorShape();
-      if (shape && shape !== this.lastCursorShape) {
-        this.lastCursorShape = shape;
-        this.sendReliable({ t: 'cur', s: shape });
+      if (inFlight || !this.activeSession || !this.reliableDc || this.reliableDc.readyState !== 'open') return;
+      inFlight = true;
+      try {
+        const shape = await deskBridge.getCursorShape();
+        if (shape && shape !== this.lastCursorShape) {
+          this.lastCursorShape = shape;
+          this.sendReliable({ t: 'cur', s: shape });
+        }
+      } finally {
+        inFlight = false;
       }
     }, 90);
   }

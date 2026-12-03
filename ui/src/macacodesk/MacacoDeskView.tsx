@@ -118,10 +118,12 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
   const [showHostPin, setShowHostPin] = useState(false);
   const [audioMode, setAudioMode] = useState<DeskAudioOption>(() => loadDeskHostPrefs().audioMode);
   const [keepAwake, setKeepAwake] = useState<boolean>(() => loadDeskHostPrefs().keepAwake);
+  const [autoHost, setAutoHost] = useState<boolean>(() => loadDeskHostPrefs().autoHost);
   const [hostAccountActive, setHostAccountActive] = useState(false);
   const [hostBusy, setHostBusy] = useState(false);
   const [hostError, setHostError] = useState('');
   const [hostSession, setHostSession] = useState<DeskHostSessionInfo | null>(null);
+  const autoHostTriggeredRef = useRef(false);
 
   // Support host state
   const [supportHostCode, setSupportHostCode] = useState('');
@@ -286,22 +288,23 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
 
   // Persist host prefs
   useEffect(() => {
-    saveDeskHostPrefs({ machineName, pin: hostPin, audioMode, keepAwake });
+    saveDeskHostPrefs({ machineName, pin: hostPin, audioMode, keepAwake, autoHost });
     if (hostRef.current) {
       void hostRef.current.updateConfig({ machineName, audioMode, turnConfig });
     }
-  }, [machineName, hostPin, audioMode, keepAwake, turnConfig]);
+  }, [machineName, hostPin, audioMode, keepAwake, autoHost, turnConfig]);
 
   // Persist TURN config
   useEffect(() => {
     saveDeskTurnConfig(turnConfig);
   }, [turnConfig]);
 
-  // Keep awake enforcement when Host is active
+  // Keep awake + non-suspended minimize-to-tray guard when Host is active
   useEffect(() => {
     if (!isDesktop) return;
-    const shouldStayAwake = keepAwake && (hostAccountActive || Boolean(supportHostCode));
-    void deskBridge.setKeepAwake(shouldStayAwake);
+    const active = hostAccountActive || Boolean(supportHostCode);
+    void deskBridge.setHostActive(active);
+    void deskBridge.setKeepAwake(keepAwake && active);
   }, [isDesktop, keepAwake, hostAccountActive, supportHostCode]);
 
   // Subscribe to account online hosts list (uses shared AccountDeskBus -> zero duplicate joins!)
@@ -327,6 +330,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
       if (hudHideTimerRef.current) window.clearTimeout(hudHideTimerRef.current);
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       void deskBridge.setInputCapture(false);
+      void deskBridge.setHostActive(false);
       void deskBridge.setKeepAwake(false);
       void clientRef.current?.disconnect('Saiu do MacacoDesk.', true);
       void hostRef.current?.destroy();
@@ -360,6 +364,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
       try {
         await hostRef.current?.stopAccountStandby();
         setHostAccountActive(false);
+        setAutoHost(false);
       } finally {
         setHostBusy(false);
       }
@@ -386,12 +391,63 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
       });
       await host.startAccountStandby(user.id, hostPin.trim());
       setHostAccountActive(true);
+      setAutoHost(true);
     } catch (err: any) {
       setHostError(err?.message || 'Não foi possível ativar o acesso remoto.');
     } finally {
       setHostBusy(false);
     }
   };
+
+  // Auto-activate Host on launch when user previously enabled Host with a saved PIN
+  useEffect(() => {
+    if (!isDesktop || !user || !autoHost || hostAccountActive || hostBusy) return;
+    if (autoHostTriggeredRef.current) return;
+    if (hostPin.trim().length < 4) return;
+    autoHostTriggeredRef.current = true;
+
+    let cancelled = false;
+    (async () => {
+      setHostBusy(true);
+      try {
+        let detectedMonitors = monitors;
+        let detectedName = machineName.trim();
+        try {
+          const info = await deskBridge.getMachineInfo();
+          if (info.monitors?.length) {
+            detectedMonitors = info.monitors;
+            if (!cancelled) setMonitors(info.monitors);
+          }
+          if ((!detectedName || detectedName === 'Meu PC') && info.machineName) {
+            detectedName = info.machineName;
+            if (!cancelled) setMachineName(info.machineName);
+          }
+        } catch {}
+        if (cancelled) return;
+        const host = ensureHostInstance();
+        await host.updateConfig({
+          machineName: detectedName || 'Meu PC',
+          audioMode,
+          turnConfig,
+          monitors: detectedMonitors,
+        });
+        await host.startAccountStandby(user.id, hostPin.trim());
+        if (!cancelled) {
+          setHostAccountActive(true);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          setHostError(err?.message || 'Não foi possível reativar o acesso remoto.');
+        }
+      } finally {
+        if (!cancelled) setHostBusy(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktop, user?.id, autoHost]);
 
   const handleToggleSupportHost = async () => {
     if (!isDesktop) return;
@@ -595,6 +651,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
       setAutoplayBlocked(false);
       return;
     }
+    el.volume = 1.0;
     el.muted = muted;
     el.play()
       .then(() => setAutoplayBlocked(false))
@@ -607,6 +664,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
 
   useEffect(() => {
     if (videoRef.current && remoteStream) {
+      videoRef.current.volume = 1.0;
       videoRef.current.muted = muted;
     }
   }, [muted, remoteStream]);
@@ -914,6 +972,14 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
+    if (autoplayBlocked && !muted && videoRef.current) {
+      videoRef.current.muted = false;
+      videoRef.current.volume = 1.0;
+      videoRef.current
+        .play()
+        .then(() => setAutoplayBlocked(false))
+        .catch(() => {});
+    }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
@@ -1678,6 +1744,15 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                     onChange={(e) => setKeepAwake(e.target.checked)}
                   />
                   <span>Impedir PC de suspender enquanto o acesso estiver ativo</span>
+                </label>
+
+                <label className="mdesk-check">
+                  <input
+                    type="checkbox"
+                    checked={autoHost}
+                    onChange={(e) => setAutoHost(e.target.checked)}
+                  />
+                  <span>Ativar acesso remoto automaticamente ao abrir o MacacoLive</span>
                 </label>
 
                 {hostError && (

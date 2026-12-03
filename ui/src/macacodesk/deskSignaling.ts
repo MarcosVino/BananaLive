@@ -31,16 +31,19 @@ export function loadDeskHostPrefs(defaultName = 'Meu PC'): DeskHostPrefs {
     const raw = localStorage.getItem(HOST_PREFS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const pin = typeof parsed.pin === 'string' ? parsed.pin : '';
       return {
         machineName: typeof parsed.machineName === 'string' && parsed.machineName.trim()
           ? parsed.machineName
           : defaultName,
-        pin: typeof parsed.pin === 'string' ? parsed.pin : '',
+        pin,
         audioMode:
           parsed.audioMode === 'exclude-discord' || parsed.audioMode === 'none'
             ? parsed.audioMode
             : 'system-all',
         keepAwake: typeof parsed.keepAwake === 'boolean' ? parsed.keepAwake : true,
+        // Existing hosts with a saved PIN auto-enable autoHost so updates/reboots reconnect seamlessly
+        autoHost: typeof parsed.autoHost === 'boolean' ? parsed.autoHost : pin.trim().length >= 4,
       };
     }
   } catch {}
@@ -49,7 +52,13 @@ export function loadDeskHostPrefs(defaultName = 'Meu PC'): DeskHostPrefs {
     pin: '',
     audioMode: 'system-all',
     keepAwake: true,
+    autoHost: false,
   };
+}
+
+export function shouldAutoStartDeskHost(): boolean {
+  const prefs = loadDeskHostPrefs();
+  return Boolean(prefs.autoHost && prefs.pin.trim().length >= 4);
 }
 
 export function saveDeskHostPrefs(prefs: DeskHostPrefs): void {

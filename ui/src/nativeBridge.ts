@@ -39,6 +39,8 @@ class NativeBridge {
   private sharedSamples: Float32Array | null = null;
   private lastReadFrameCounter = 0;
   private pollTimer: number | null = null;
+  private audioWorker: Worker | null = null;
+  private audioWorkerUrl: string | null = null;
 
   // Shared double-buffer state from C++ DXGI GPU Capture
   private videoBuffer: ArrayBuffer | null = null;
@@ -242,9 +244,20 @@ class NativeBridge {
       this.lastReadFrameCounter = this.sharedHeader.getUint32(0, true);
     }
 
-    this.pollTimer = window.setInterval(() => {
-      this.pumpSharedAudio();
-    }, 8);
+    // Use a dedicated Web Worker ticker so audio pumping never throttles when minimized/in tray
+    try {
+      const workerCode = `let t = setInterval(() => postMessage(0), 8); onmessage = (e) => { if (e.data === 'stop') { clearInterval(t); close(); } };`;
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      this.audioWorkerUrl = URL.createObjectURL(blob);
+      this.audioWorker = new Worker(this.audioWorkerUrl);
+      this.audioWorker.onmessage = () => {
+        this.pumpSharedAudio();
+      };
+    } catch {
+      this.pollTimer = window.setInterval(() => {
+        this.pumpSharedAudio();
+      }, 8);
+    }
 
     const audioTrack = this.destNode.stream.getAudioTracks()[0] || null;
     return { track: audioTrack, statusLabel: res.label };
@@ -292,6 +305,17 @@ class NativeBridge {
   }
 
   public async stopNativeAudioTrack(): Promise<void> {
+    if (this.audioWorker) {
+      try {
+        this.audioWorker.postMessage('stop');
+        this.audioWorker.terminate();
+      } catch {}
+      this.audioWorker = null;
+    }
+    if (this.audioWorkerUrl) {
+      URL.revokeObjectURL(this.audioWorkerUrl);
+      this.audioWorkerUrl = null;
+    }
     if (this.pollTimer !== null) {
       window.clearInterval(this.pollTimer);
       this.pollTimer = null;

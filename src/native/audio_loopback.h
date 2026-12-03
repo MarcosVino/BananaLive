@@ -361,12 +361,16 @@ private:
         std::wstring& outLabel,
         Microsoft::WRL::ComPtr<IAudioClient>& outClient,
         Microsoft::WRL::ComPtr<IAudioCaptureClient>& outCapture,
-        HANDLE sampleEvent) {
+        HANDLE sampleEvent,
+        bool& outEventDriven) {
 
         outClient.Reset();
         outCapture.Reset();
+        outEventDriven = false;
 
         HRESULT hr = E_FAIL;
+        bool isProcessLoopback = false;
+
         if (mode == L"exclude-discord") {
             DWORD discordPid = FindDiscordRootPid();
             if (discordPid > 0) {
@@ -378,15 +382,22 @@ private:
                 hr = OpenProcessLoopbackClient(activeExcludedPid, true, &outClient);
                 outLabel = L"Som do PC. Se o Discord abrir, fica de fora";
             }
+            isProcessLoopback = SUCCEEDED(hr) && outClient != nullptr;
         } else if (mode == L"include-process" && targetPid > 0) {
             hr = OpenProcessLoopbackClient(targetPid, false, &outClient);
             outLabel = L"Som só do " + GetProcessBaseName(targetPid);
+            isProcessLoopback = SUCCEEDED(hr) && outClient != nullptr;
         } else {
-            hr = OpenSystemLoopbackClient(&outClient);
+            // For "system-all", prefer Windows 10 2004+ / Windows 11 Process Loopback excluding only MacacoLive itself:
+            // captures 100% of CapCut, Windows, browsers, and games with event-driven 48kHz stereo and zero echo.
+            activeExcludedPid = GetCurrentProcessId();
+            hr = OpenProcessLoopbackClient(activeExcludedPid, true, &outClient);
             outLabel = L"Som do PC inteiro";
+            isProcessLoopback = SUCCEEDED(hr) && outClient != nullptr;
         }
 
         if (FAILED(hr) || !outClient) {
+            isProcessLoopback = false;
             hr = OpenSystemLoopbackClient(&outClient);
             if (FAILED(hr) || !outClient) {
                 outLabel = L"Som indisponível";
@@ -405,16 +416,34 @@ private:
         wfx.nBlockAlign = (wfx.nChannels * wfx.wBitsPerSample) / 8;
         wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
 
+        // Classic IMMDevice loopback DOES NOT allow AUDCLNT_STREAMFLAGS_EVENTCALLBACK on Windows (returns E_INVALIDARG).
+        // Process Loopback DOES support EVENTCALLBACK. Omit EVENTCALLBACK when using classic device loopback!
         DWORD streamFlags = AUDCLNT_STREAMFLAGS_LOOPBACK |
-                            AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
                             AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
                             AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        if (isProcessLoopback) {
+            streamFlags |= AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
+        }
 
         hr = outClient->Initialize(AUDCLNT_SHAREMODE_SHARED, streamFlags, 200000, 0, &wfx, nullptr);
+        if (FAILED(hr) && isProcessLoopback) {
+            // Safety fallback: retry via classic polling device loopback if process loopback Initialize fails
+            outClient.Reset();
+            isProcessLoopback = false;
+            hr = OpenSystemLoopbackClient(&outClient);
+            if (FAILED(hr) || !outClient) return false;
+            streamFlags = AUDCLNT_STREAMFLAGS_LOOPBACK |
+                          AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                          AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+            hr = outClient->Initialize(AUDCLNT_SHAREMODE_SHARED, streamFlags, 200000, 0, &wfx, nullptr);
+        }
         if (FAILED(hr)) return false;
 
-        hr = outClient->SetEventHandle(sampleEvent);
-        if (FAILED(hr)) return false;
+        if (isProcessLoopback) {
+            hr = outClient->SetEventHandle(sampleEvent);
+            if (FAILED(hr)) return false;
+            outEventDriven = true;
+        }
 
         hr = outClient->GetService(IID_PPV_ARGS(&outCapture));
         if (FAILED(hr)) return false;
@@ -426,10 +455,11 @@ private:
     void CaptureLoop(const std::wstring& mode, DWORD targetPid, std::wstring& initialLabel, HANDLE readyEvent) {
         HANDLE sampleEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         DWORD activeExcludedPid = 0;
+        bool eventDriven = false;
         Microsoft::WRL::ComPtr<IAudioClient> client;
         Microsoft::WRL::ComPtr<IAudioCaptureClient> capture;
 
-        bool ok = SetupStream(mode, targetPid, activeExcludedPid, initialLabel, client, capture, sampleEvent);
+        bool ok = SetupStream(mode, targetPid, activeExcludedPid, initialLabel, client, capture, sampleEvent, eventDriven);
         SetEvent(readyEvent);
         if (!ok) {
             CloseHandle(sampleEvent);
@@ -440,7 +470,9 @@ private:
         HANDLE waits[2] = {m_stopEvent, sampleEvent};
 
         while (true) {
-            DWORD w = WaitForMultipleObjects(2, waits, FALSE, 40);
+            DWORD w = eventDriven
+                ? WaitForMultipleObjects(2, waits, FALSE, 40)
+                : WaitForSingleObject(m_stopEvent, 10);
             if (w == WAIT_OBJECT_0) break;
 
             if (capture && m_sharedPtr) {
@@ -489,7 +521,7 @@ private:
                     if (desiredPid != activeExcludedPid) {
                         if (client) client->Stop();
                         std::wstring updatedLabel;
-                        if (SetupStream(mode, 0, activeExcludedPid, updatedLabel, client, capture, sampleEvent) && m_onStatus) {
+                        if (SetupStream(mode, 0, activeExcludedPid, updatedLabel, client, capture, sampleEvent, eventDriven) && m_onStatus) {
                             m_onStatus(updatedLabel);
                         }
                     }

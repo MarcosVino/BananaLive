@@ -1,6 +1,6 @@
 {
-  "version": "1.9.1",
+  "version": "1.9.2",
   "size": "~1.4 MB",
-  "url": "https://github.com/MarcosVino/MacacoLive/releases/download/v1.9.1/MacacoLive.exe",
-  "notes": "Revisao completa mobile (Auth, Lobby, Servidores, Sala e MacacoDesk) + Modo Touch no MacacoDesk (Trackpad, teclado virtual Unicode, clique direito, scroll 2 dedos e zoom de pinca)"
+  "url": "https://github.com/MarcosVino/MacacoLive/releases/download/v1.9.2/MacacoLive.exe",
+  "notes": "Corrige audio no MacacoDesk (WASAPI Process Loopback + Web Worker), corrige perda de controle/timeout ao minimizar ou enviar para bandeja do Windows, e adiciona auto-reconexao do Host ao abrir o app"
 }
