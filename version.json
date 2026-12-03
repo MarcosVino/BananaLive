@@ -1,0 +1,6 @@
+{
+  "version": "1.9.3",
+  "size": "~1.4 MB",
+  "url": "https://github.com/MarcosVino/MacacoLive/releases/download/v1.9.3/MacacoLive.exe",
+  "notes": "Impede tela de desligar/bloquear automaticamente durante acesso remoto (ES_DISPLAY_REQUIRED), melhora recuperacao DXGI apos troca de modo/bloqueio e avisa no HUD se o Windows estiver na Lock Screen"
+}
