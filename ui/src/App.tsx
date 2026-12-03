@@ -21,6 +21,7 @@ import {
   Minimize2,
   MonitorPlay,
   MonitorUp,
+  MousePointerClick,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
@@ -45,6 +46,7 @@ import { BananaIcon, BananaOverlay } from './components/BananaOverlay';
 import { RoomChat } from './components/RoomChat';
 import { ServerLobby } from './components/ServerLobby';
 import { ShareModal } from './components/ShareModal';
+import { MacacoDeskView } from './macacodesk/MacacoDeskView';
 import {
   buildQuickRoomUrl,
   buildServerInviteUrl,
@@ -103,7 +105,7 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '1.8.1';
+const APP_VERSION = '1.9.0';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/MacacoLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 
@@ -242,6 +244,8 @@ function renderChannelKindIcon(kind: ServerChannelRecord['channel_kind']) {
 }
 
 export function App() {
+  const [deskOpen, setDeskOpen] = useState(false);
+
   // Supabase Auth & Discord-style Servers + Saved Rooms
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(() => !hasStoredAuthSession());
@@ -1441,6 +1445,16 @@ export function App() {
 
   /* ---------------- Lobby / Discord Hub ---------------- */
   if (!inRoom) {
+    if (deskOpen) {
+      return (
+        <MacacoDeskView
+          user={user}
+          nickname={nickname}
+          onBack={() => setDeskOpen(false)}
+        />
+      );
+    }
+
     const showDirectRoomCard = !user && pendingLink?.kind === 'room';
     const showAuthPanel = !user && !guestMode && !showDirectRoomCard;
 
@@ -1453,6 +1467,15 @@ export function App() {
           </div>
 
           <div className="lobby-topbar-right">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setDeskOpen(true)}
+              title="Abrir MacacoDesk (Controle Remoto)"
+            >
+              <MousePointerClick size={14} color="var(--banana)" /> MacacoDesk
+            </button>
+
             {updateInfo?.available && (
               <button
                 type="button"

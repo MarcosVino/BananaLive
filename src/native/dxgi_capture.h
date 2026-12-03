@@ -31,6 +31,8 @@ struct MonitorItem {
     int width;
     int height;
     bool primary;
+    int left = 0;
+    int top = 0;
 };
 
 struct VideoSharedHeader {
@@ -86,14 +88,16 @@ public:
 
                 DXGI_OUTPUT_DESC odesc{};
                 if (SUCCEEDED(output->GetDesc(&odesc)) && odesc.AttachedToDesktop) {
-                    int w = odesc.DesktopCoordinates.right - odesc.DesktopCoordinates.left;
-                    int h = odesc.DesktopCoordinates.bottom - odesc.DesktopCoordinates.top;
-                    bool primary = (odesc.DesktopCoordinates.left == 0 && odesc.DesktopCoordinates.top == 0);
+                    int left = odesc.DesktopCoordinates.left;
+                    int top = odesc.DesktopCoordinates.top;
+                    int w = odesc.DesktopCoordinates.right - left;
+                    int h = odesc.DesktopCoordinates.bottom - top;
+                    bool primary = (left == 0 && top == 0);
 
                     std::wstring label = L"Monitor " + std::to_wstring(globalIdx + 1) +
                                          L" (" + std::to_wstring(w) + L"x" + std::to_wstring(h) + L")";
                     if (primary) label += L" — Principal";
-                    list.push_back({globalIdx, label, w, h, primary});
+                    list.push_back({globalIdx, label, w, h, primary, left, top});
                     ++globalIdx;
                 }
             }
@@ -105,7 +109,7 @@ public:
         std::lock_guard<std::mutex> lock(m_mutex);
         StopUnlocked();
 
-        m_monitorIndex = std::max(0, monitorIndex);
+        m_monitorIndex.store(std::max(0, monitorIndex));
         m_targetMaxW.store(std::max(0, targetMaxWidth));
         m_targetMaxH.store(std::max(0, targetMaxHeight));
         m_fps.store(std::clamp(fps, 15, 60));
@@ -118,6 +122,10 @@ public:
             CaptureThread();
         });
         return true;
+    }
+
+    void SwitchMonitor(int monitorIndex) {
+        m_monitorIndex.store(std::max(0, monitorIndex));
     }
 
     void UpdateSettings(int targetMaxWidth, int targetMaxHeight, int fps) {
@@ -431,16 +439,25 @@ private:
 
     void CaptureThread() {
         DxgiContext dc;
-        bool ready = CreateDuplicationForMonitor(m_monitorIndex, dc);
+        int activeMonitor = m_monitorIndex.load();
+        bool ready = CreateDuplicationForMonitor(activeMonitor, dc);
 
         while (WaitForSingleObject(m_stopEvent, 0) == WAIT_TIMEOUT) {
             auto frameStart = std::chrono::steady_clock::now();
+            int desiredMonitor = m_monitorIndex.load();
+            if (desiredMonitor != activeMonitor) {
+                activeMonitor = desiredMonitor;
+                ready = CreateDuplicationForMonitor(activeMonitor, dc);
+                continue;
+            }
+
             int targetFps = m_fps.load();
             auto framePeriod = std::chrono::microseconds(1'000'000 / std::max(15, targetFps));
 
             if (!ready) {
                 if (WaitForSingleObject(m_stopEvent, 120) == WAIT_OBJECT_0) break;
-                ready = CreateDuplicationForMonitor(m_monitorIndex, dc);
+                activeMonitor = m_monitorIndex.load();
+                ready = CreateDuplicationForMonitor(activeMonitor, dc);
                 continue;
             }
 
@@ -505,7 +522,7 @@ private:
     std::thread m_worker;
     HANDLE m_stopEvent = nullptr;
 
-    int m_monitorIndex = 0;
+    std::atomic<int> m_monitorIndex{0};
     std::atomic<int> m_targetMaxW{1920};
     std::atomic<int> m_targetMaxH{1080};
     std::atomic<int> m_fps{60};

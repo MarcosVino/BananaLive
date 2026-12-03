@@ -10,6 +10,7 @@
 
 #include <windows.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <wrl.h>
@@ -19,9 +20,11 @@
 #include "audio_loopback.h"
 #include "dxgi_capture.h"
 #include "embedded_assets.h"
+#include "macacodesk_input.h"
 #include "preview_capture.h"
 #include "updater.h"
 
+#include <cstdlib>
 #include <cwctype>
 #include <memory>
 #include <queue>
@@ -37,6 +40,9 @@ using Microsoft::WRL::Make;
 static constexpr UINT WM_APP_AUDIO_STATUS = WM_APP + 10;
 static constexpr UINT WM_APP_POST_JSON    = WM_APP + 11;
 static constexpr UINT WM_APP_CLOSE_NOW    = WM_APP + 12;
+static constexpr UINT WM_APP_TRAY_ICON    = WM_APP + 13;
+static constexpr UINT ID_TRAY_OPEN        = 4001;
+static constexpr UINT ID_TRAY_EXIT        = 4002;
 
 namespace perf_boost {
 
@@ -132,6 +138,20 @@ inline std::wstring ExtractString(const std::wstring& json, const std::wstring& 
                 case L'n':  val.push_back(L'\n'); break;
                 case L'r':  val.push_back(L'\r'); break;
                 case L't':  val.push_back(L'\t'); break;
+                case L'u': {
+                    if (pos + 4 <= json.size()) {
+                        wchar_t hexBuf[5] = {json[pos], json[pos + 1], json[pos + 2], json[pos + 3], L'\0'};
+                        wchar_t* endPtr = nullptr;
+                        unsigned long cp = std::wcstoul(hexBuf, &endPtr, 16);
+                        if (endPtr == hexBuf + 4) {
+                            val.push_back(static_cast<wchar_t>(cp));
+                            pos += 4;
+                            break;
+                        }
+                    }
+                    val.push_back(L'u');
+                    break;
+                }
                 default:    val.push_back(esc); break;
             }
         } else if (c == L'\"') {
@@ -164,6 +184,22 @@ inline int ExtractInt(const std::wstring& json, const std::wstring& key, int fal
         ++pos;
     }
     return neg ? -val : val;
+}
+
+inline double ExtractDouble(const std::wstring& json, const std::wstring& key, double fallback = 0.0) {
+    std::wstring needle = L"\"" + key + L"\"";
+    size_t pos = json.find(needle);
+    if (pos == std::wstring::npos) return fallback;
+    pos = json.find(L':', pos + needle.size());
+    if (pos == std::wstring::npos) return fallback;
+    ++pos;
+    while (pos < json.size() && std::iswspace(json[pos])) ++pos;
+    if (pos >= json.size()) return fallback;
+    const wchar_t* start = json.c_str() + pos;
+    wchar_t* endPtr = nullptr;
+    double val = std::wcstod(start, &endPtr);
+    if (endPtr == start) return fallback;
+    return val;
 }
 
 inline bool ExtractBool(const std::wstring& json, const std::wstring& key, bool fallback = false) {
@@ -382,7 +418,7 @@ private:
                             SetBorderlessFullscreen(!m_isFullscreen);
                             NotifyFullscreenState();
                             args->put_Handled(TRUE);
-                        } else if (key == VK_ESCAPE && m_isFullscreen) {
+                        } else if (key == VK_ESCAPE && m_isFullscreen && !m_deskSuppressEscape) {
                             SetBorderlessFullscreen(false);
                             NotifyFullscreenState();
                             args->put_Handled(TRUE);
@@ -558,6 +594,8 @@ private:
                         L",\"name\":\"" + json_mini::JsonEscape(mons[i].name) +
                         L"\",\"width\":" + std::to_wstring(mons[i].width) +
                         L",\"height\":" + std::to_wstring(mons[i].height) +
+                        L",\"left\":" + std::to_wstring(mons[i].left) +
+                        L",\"top\":" + std::to_wstring(mons[i].top) +
                         L",\"primary\":" + (mons[i].primary ? L"true" : L"false") + L"}";
             }
             data += L"]}";
@@ -736,6 +774,99 @@ private:
             return;
         }
 
+        // ---------------- MacacoDesk Isolated Commands ----------------
+        if (cmd == L"deskMouse") {
+            std::wstring action = json_mini::ExtractString(json, L"action");
+            int monIdx = json_mini::ExtractInt(json, L"monitorIndex", 0);
+            double normX = json_mini::ExtractDouble(json, L"normX", 0.5);
+            double normY = json_mini::ExtractDouble(json, L"normY", 0.5);
+            int button = json_mini::ExtractInt(json, L"button", 0);
+            double dx = json_mini::ExtractDouble(json, L"deltaX", 0.0);
+            double dy = json_mini::ExtractDouble(json, L"deltaY", 0.0);
+            m_deskInput.InjectMouse(action, monIdx, normX, normY, button, dx, dy);
+            return;
+        }
+
+        if (cmd == L"deskKey") {
+            std::wstring code = json_mini::ExtractString(json, L"code");
+            bool down = json_mini::ExtractBool(json, L"down", true);
+            m_deskInput.InjectKey(code, down);
+            return;
+        }
+
+        if (cmd == L"deskReleaseAll") {
+            m_deskInput.ReleaseAll();
+            ReplySuccess(reqId, L"{\"ok\":true}");
+            return;
+        }
+
+        if (cmd == L"deskSwitchMonitor") {
+            int monIdx = json_mini::ExtractInt(json, L"monitorIndex", 0);
+            m_deskInput.RefreshMonitors();
+            if (m_dxgiService) {
+                m_dxgiService->SwitchMonitor(monIdx);
+            }
+            ReplySuccess(reqId, L"{\"monitorIndex\":" + std::to_wstring(std::max(0, monIdx)) + L"}");
+            return;
+        }
+
+        if (cmd == L"deskGetMachineInfo") {
+            auto mons = m_deskInput.RefreshMonitors();
+            std::wstring name = m_deskInput.GetMachineName();
+            std::wstring data = L"{\"machineName\":\"" + json_mini::JsonEscape(name) + L"\",\"monitors\":[";
+            for (size_t i = 0; i < mons.size(); ++i) {
+                if (i > 0) data += L",";
+                data += L"{\"index\":" + std::to_wstring(mons[i].index) +
+                        L",\"name\":\"" + json_mini::JsonEscape(mons[i].name) +
+                        L"\",\"width\":" + std::to_wstring(mons[i].width) +
+                        L",\"height\":" + std::to_wstring(mons[i].height) +
+                        L",\"left\":" + std::to_wstring(mons[i].left) +
+                        L",\"top\":" + std::to_wstring(mons[i].top) +
+                        L",\"primary\":" + (mons[i].primary ? L"true" : L"false") + L"}";
+            }
+            data += L"]}";
+            ReplySuccess(reqId, data);
+            return;
+        }
+
+        if (cmd == L"deskGetClipboard") {
+            std::wstring text = m_deskInput.GetClipboardText();
+            ReplySuccess(reqId, L"{\"text\":\"" + json_mini::JsonEscape(text) + L"\"}");
+            return;
+        }
+
+        if (cmd == L"deskSetClipboard") {
+            std::wstring text = json_mini::ExtractString(json, L"text");
+            bool ok = m_deskInput.SetClipboardText(text);
+            ReplySuccess(reqId, std::wstring(L"{\"ok\":") + (ok ? L"true" : L"false") + L"}");
+            return;
+        }
+
+        if (cmd == L"deskGetCursorShape") {
+            std::wstring shape = m_deskInput.GetCursorShapeName();
+            ReplySuccess(reqId, L"{\"shape\":\"" + json_mini::JsonEscape(shape) + L"\"}");
+            return;
+        }
+
+        if (cmd == L"deskSetKeepAwake") {
+            bool enable = json_mini::ExtractBool(json, L"enable", false);
+            m_deskInput.SetKeepAwake(enable);
+            ReplySuccess(reqId, std::wstring(L"{\"enable\":") + (enable ? L"true" : L"false") + L"}");
+            return;
+        }
+
+        if (cmd == L"deskSetInputCapture") {
+            m_deskSuppressEscape = json_mini::ExtractBool(json, L"active", false);
+            ReplySuccess(reqId, std::wstring(L"{\"active\":") + (m_deskSuppressEscape ? L"true" : L"false") + L"}");
+            return;
+        }
+
+        if (cmd == L"deskMinimizeToTray") {
+            MinimizeToTray();
+            ReplySuccess(reqId, L"{\"ok\":true}");
+            return;
+        }
+
         ReplyError(reqId, L"Comando desconhecido");
     }
 
@@ -813,6 +944,56 @@ private:
         m_controller->put_Bounds(bounds);
     }
 
+    void MinimizeToTray() {
+        if (!m_hwnd) return;
+        if (!m_trayActive) {
+            NOTIFYICONDATAW nid{};
+            nid.cbSize = sizeof(nid);
+            nid.hWnd = m_hwnd;
+            nid.uID = 1;
+            nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+            nid.uCallbackMessage = WM_APP_TRAY_ICON;
+            nid.hIcon = LoadIconW(m_hInst, MAKEINTRESOURCEW(101));
+            wcsncpy_s(nid.szTip, L"MacacoLive / MacacoDesk (Ativo em segundo plano)", _TRUNCATE);
+            if (Shell_NotifyIconW(NIM_ADD, &nid)) {
+                m_trayActive = true;
+            }
+        }
+        ShowWindow(m_hwnd, SW_HIDE);
+    }
+
+    void RestoreFromTray() {
+        if (!m_hwnd) return;
+        RemoveTrayIcon();
+        ShowWindow(m_hwnd, SW_SHOW);
+        ShowWindow(m_hwnd, SW_RESTORE);
+        SetForegroundWindow(m_hwnd);
+    }
+
+    void RemoveTrayIcon() {
+        if (!m_trayActive || !m_hwnd) return;
+        NOTIFYICONDATAW nid{};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = m_hwnd;
+        nid.uID = 1;
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+        m_trayActive = false;
+    }
+
+    void ShowTrayMenu() {
+        HMENU menu = CreatePopupMenu();
+        if (!menu) return;
+        AppendMenuW(menu, MF_STRING, ID_TRAY_OPEN, L"Abrir MacacoLive / MacacoDesk");
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, ID_TRAY_EXIT, L"Sair");
+        POINT pt{};
+        GetCursorPos(&pt);
+        SetForegroundWindow(m_hwnd);
+        TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
+        PostMessageW(m_hwnd, WM_NULL, 0, 0);
+        DestroyMenu(menu);
+    }
+
     static LRESULT CALLBACK WndProcSetup(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (msg == WM_NCCREATE) {
             auto* cs = reinterpret_cast<CREATESTRUCTW*>(lParam);
@@ -867,11 +1048,34 @@ private:
                 return 0;
             }
 
+            case WM_APP_TRAY_ICON:
+                if (lParam == WM_LBUTTONUP || lParam == WM_LBUTTONDBLCLK) {
+                    RestoreFromTray();
+                } else if (lParam == WM_RBUTTONUP || lParam == WM_CONTEXTMENU) {
+                    ShowTrayMenu();
+                }
+                return 0;
+
+            case WM_COMMAND:
+                if (LOWORD(wParam) == ID_TRAY_OPEN) {
+                    RestoreFromTray();
+                    return 0;
+                }
+                if (LOWORD(wParam) == ID_TRAY_EXIT) {
+                    RemoveTrayIcon();
+                    DestroyWindow(m_hwnd);
+                    return 0;
+                }
+                break;
+
             case WM_APP_CLOSE_NOW:
                 DestroyWindow(m_hwnd);
                 return 0;
 
             case WM_DESTROY:
+                RemoveTrayIcon();
+                m_deskInput.ReleaseAll();
+                m_deskInput.SetKeepAwake(false);
                 if (m_dxgiService) {
                     m_dxgiService->Stop();
                     m_dxgiService.reset();
@@ -909,6 +1113,9 @@ private:
     ComPtr<ICoreWebView2SharedBuffer> m_videoSharedBuffer;
     std::unique_ptr<AudioLoopbackService> m_audioService;
     std::unique_ptr<DxgiCaptureService> m_dxgiService;
+    macacodesk::MacacoDeskInputService m_deskInput;
+    bool m_deskSuppressEscape = false;
+    bool m_trayActive = false;
 };
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {

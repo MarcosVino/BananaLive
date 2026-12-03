@@ -20,7 +20,7 @@
 
 namespace updater {
 
-inline constexpr const wchar_t* kAppVersion = L"1.8.1";
+inline constexpr const wchar_t* kAppVersion = L"1.9.0";
 inline constexpr const wchar_t* kDefaultUpdateApiUrl =
     L"https://marcosvino.github.io/MacacoLive/version.json";
 
