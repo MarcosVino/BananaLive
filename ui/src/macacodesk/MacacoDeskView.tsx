@@ -469,7 +469,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
       void deskBridge.setInputCapture(false);
       void deskBridge.setHostActive(false);
       void deskBridge.setKeepAwake(false);
-      void clientRef.current?.disconnect('Saiu do MacacoDesk.', true);
+      void clientRef.current?.disconnect('Saiu do BananaDesk.', true);
       void hostRef.current?.destroy();
     };
   }, []);
@@ -524,7 +524,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
     }
 
     if (!user) {
-      setHostError('Entre na sua conta no lobby do MacacoLive para ativar o modo "Meus PCs".');
+      setHostError('Entre na sua conta no lobby do BananaLive para ativar o modo "Meus PCs".');
       return;
     }
     if (hostPin.trim().length < 4) {
@@ -759,7 +759,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
               return { ...cur, status: 'error', error };
             }
             if (cur.sentBytes >= cur.size) {
-              showToast(`Arquivo salvo em ${path || 'Downloads\\MacacoDesk'}`);
+              showToast(`Arquivo salvo em ${path || 'Downloads\\BananaDesk'}`);
               window.setTimeout(() => setFileProgress(null), 3200);
               return { ...cur, status: 'done', savedPath: path };
             }
@@ -1517,7 +1517,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
               type="button"
               className="mdesk-hud-btn"
               onClick={() => fileInputRef.current?.click()}
-              title="Enviar arquivo para Downloads\\MacacoDesk no PC remoto (ou arraste e solte na tela)"
+              title="Enviar arquivo para Downloads\\BananaDesk no PC remoto (ou arraste e solte na tela)"
             >
               <Upload size={14} /> <span className="mdesk-hud-label">Arquivo</span>
             </button>
@@ -1559,9 +1559,9 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                   className="mdesk-hud-icon"
                   onClick={() => {
                     clientRef.current?.requestRemoteHostRestart();
-                    showToast('Reiniciando MacacoLive no PC remoto...');
+                    showToast('Reiniciando BananaLive no PC remoto...');
                   }}
-                  title="Reiniciar MacacoLive no PC remoto"
+                  title="Reiniciar BananaLive no PC remoto"
                   aria-label="Reiniciar Host remoto"
                 >
                   <RotateCw size={14} />
@@ -1744,7 +1744,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
             <div className="mdesk-drop-overlay">
               <Upload size={32} color="var(--banana)" />
               <strong>Solte para enviar ao PC remoto</strong>
-              <span>Será salvo em Downloads\MacacoDesk</span>
+              <span>Será salvo em Downloads\BananaDesk</span>
             </div>
           )}
 
@@ -2000,7 +2000,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
               <MousePointerClick size={16} />
             </span>
             <div>
-              <strong>MacacoDesk</strong>
+              <strong>BananaDesk</strong>
               <span>Controle remoto · Porta 443 · Sem limite</span>
             </div>
           </div>
@@ -2190,7 +2190,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                     checked={autoHost}
                     onChange={(e) => setAutoHost(e.target.checked)}
                   />
-                  <span>Ativar acesso remoto automaticamente ao abrir o MacacoLive</span>
+                  <span>Ativar acesso remoto automaticamente ao abrir o BananaLive</span>
                 </label>
 
                 <label className="mdesk-check">
@@ -2203,7 +2203,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                       setAutoStartWin(applied);
                       showToast(
                         applied
-                          ? 'MacacoLive iniciará na bandeja junto com o Windows.'
+                          ? 'BananaLive iniciará na bandeja junto com o Windows.'
                           : 'Inicialização com o Windows desativada.'
                       );
                     }}
@@ -2428,7 +2428,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                 </p>
                 <p>
                   Para receber acesso neste computador (ser <strong>Host</strong>), abra o{' '}
-                  <strong>MacacoLive.exe</strong> no Windows de casa e ative o MacacoDesk por lá.
+                  <strong>BananaLive.exe</strong> no Windows de casa e ative o BananaDesk por lá.
                 </p>
               </div>
             )}
@@ -2501,7 +2501,7 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                   </p>
                 ) : onlineHosts.length === 0 ? (
                   <p className="field-hint">
-                    Nenhum PC seu está online no MacacoDesk agora. Deixe o MacacoLive.exe aberto em
+                    Nenhum PC seu está online no BananaDesk agora. Deixe o BananaLive.exe aberto em
                     casa com o acesso ativado.
                   </p>
                 ) : (

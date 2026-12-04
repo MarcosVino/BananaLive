@@ -46,7 +46,7 @@ class DeskBridge {
   private callDesk<T = any>(cmd: string, payload: Record<string, any> = {}, timeoutMs = 5000): Promise<T> {
     this.ensureInit();
     if (!window.chrome?.webview) {
-      return Promise.reject(new Error('Comando nativo disponível apenas no MacacoLive.exe.'));
+      return Promise.reject(new Error('Comando nativo disponível apenas no BananaLive.exe.'));
     }
 
     const requestId = `desk_${++this.reqCounter}_${Date.now().toString(36)}`;
@@ -54,7 +54,7 @@ class DeskBridge {
       const timer = window.setTimeout(() => {
         if (this.pending.has(requestId)) {
           this.pending.delete(requestId);
-          reject(new Error(`Timeout no comando MacacoDesk: ${cmd}`));
+          reject(new Error(`Timeout no comando BananaDesk: ${cmd}`));
         }
       }, timeoutMs);
 

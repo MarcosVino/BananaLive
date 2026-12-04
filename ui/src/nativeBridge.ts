@@ -135,7 +135,7 @@ class NativeBridge {
     this.init();
     if (!window.chrome?.webview) {
       return Promise.reject(
-        new Error('Execução fora do aplicativo desktop MacacoLive.')
+        new Error('Execução fora do aplicativo desktop BananaLive.')
       );
     }
 

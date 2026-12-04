@@ -112,8 +112,8 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '2.0.0';
-const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/MacacoLive/confirm.html';
+const APP_VERSION = '2.1.0';
+const CONFIRM_REDIRECT_URL = 'https://usebananalive.netlify.app/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 
 function setGuestModeStorage(enabled: boolean) {
@@ -1175,7 +1175,7 @@ export function App() {
   const handleJoinDirectLink = async (rawLink: string) => {
     const parsed = parseMacacoLink(rawLink);
     if (!parsed) {
-      throw new Error('Link inválido. Cole o link direto de convite ou sala do MacacoLive.');
+      throw new Error('Link inválido. Cole o link direto de convite ou sala do BananaLive.');
     }
     if (parsed.kind === 'server' && !user) {
       updatePendingLink(parsed);
@@ -1412,7 +1412,7 @@ export function App() {
       const url = canvas.toDataURL('image/png');
       const a = document.createElement('a');
       a.href = url;
-      a.download = `macacolive-${Date.now()}.png`;
+      a.download = `bananalive-${Date.now()}.png`;
       a.click();
     } catch {}
   };
@@ -1461,7 +1461,7 @@ export function App() {
                 }}
               >
                 <LoaderCircle size={18} className="spin" />
-                <span>Carregando MacacoDesk…</span>
+                <span>Carregando BananaDesk…</span>
               </div>
             </div>
           }
@@ -1482,8 +1482,8 @@ export function App() {
       <div className="lobby view-enter">
         <header className="lobby-topbar">
           <div className="wordmark">
-            <LogoMark size={30} title="MacacoLive" />
-            <span className="wordmark-text">MacacoLive</span>
+            <LogoMark size={30} title="BananaLive" />
+            <span className="wordmark-text">BananaLive</span>
           </div>
 
           <div className="lobby-topbar-right">
@@ -1491,9 +1491,9 @@ export function App() {
               type="button"
               className="btn btn-secondary lobby-desk-btn"
               onClick={() => setDeskOpen(true)}
-              title="Abrir MacacoDesk (Controle Remoto)"
+              title="Abrir BananaDesk (Controle Remoto)"
             >
-              <MousePointerClick size={14} color="var(--banana)" /> <span>MacacoDesk</span>
+              <MousePointerClick size={14} color="var(--banana)" /> <span>BananaDesk</span>
             </button>
 
             {updateInfo?.available && (
@@ -1861,7 +1861,7 @@ export function App() {
                       <div className="input-row">
                         <input
                           className="input"
-                          placeholder="https://marcosvino.github.io/MacacoLive/app/?..."
+                          placeholder="https://usebananalive.netlify.app/app/?..."
                           value={guestLinkInput}
                           onChange={(e) => {
                             setGuestLinkInput(e.target.value);
@@ -2156,7 +2156,7 @@ export function App() {
         )}
 
         <span className="topbar-logo">
-          <LogoMark size={26} title="MacacoLive" />
+          <LogoMark size={26} title="BananaLive" />
         </span>
 
         <div className="topbar-room">

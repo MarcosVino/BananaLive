@@ -23,11 +23,11 @@
 
 namespace updater {
 
-inline constexpr const wchar_t* kAppVersion = L"2.0.0";
+inline constexpr const wchar_t* kAppVersion = L"2.1.0";
 inline constexpr const wchar_t* kDefaultUpdateApiUrl =
-    L"https://marcosvino.github.io/MacacoLive/version.json";
+    L"https://usebananalive.netlify.app/version.json";
 inline constexpr const wchar_t* kTrustedReleasePrefix =
-    L"https://github.com/MarcosVino/MacacoLive/releases/download/";
+    L"https://github.com/MarcosVino/BananaLive/releases/download/";
 
 struct UpdateInfo {
     bool available = false;
@@ -41,7 +41,7 @@ struct UpdateInfo {
 inline bool IsTrustedDownloadUrl(const std::wstring& url) {
     return url.rfind(kTrustedReleasePrefix, 0) == 0 &&
            url.find(L"..") == std::wstring::npos &&
-           url.find(L"MacacoLive.exe") != std::wstring::npos;
+           url.find(L"BananaLive.exe") != std::wstring::npos;
 }
 
 inline std::wstring ComputeSha256Hex(const std::vector<uint8_t>& data) {
@@ -149,7 +149,7 @@ inline bool HttpGetBytes(const std::wstring& url, std::vector<uint8_t>& outBody,
     if (path.empty()) path = L"/";
 
     HINTERNET hSession = WinHttpOpen(
-        L"MacacoLive-Updater/1.3",
+        L"BananaLive-Updater/2.1",
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
@@ -256,19 +256,19 @@ inline std::string ExtractJsonFieldUtf8(const std::string& json, const std::stri
 }
 
 inline std::string FindExeDownloadUrl(const std::string& json) {
-    // 1. Simple manifest format: {"version":"1.4.0","url":"https://.../MacacoLive.exe"}
+    // 1. Simple manifest format: {"version":"2.1.0","url":"https://.../BananaLive.exe"}
     std::string directUrl = ExtractJsonFieldUtf8(json, "url");
     if (directUrl.find(".exe") != std::string::npos && directUrl.rfind("https://", 0) == 0) {
         return directUrl;
     }
 
-    // 2. GitHub Releases API format: scan all browser_download_url entries for MacacoLive.exe
+    // 2. GitHub Releases API format: scan all browser_download_url entries for BananaLive.exe
     size_t searchPos = 0;
     while (true) {
         size_t pos = json.find("\"browser_download_url\"", searchPos);
         if (pos == std::string::npos) break;
         std::string cand = ExtractJsonFieldUtf8(json, "browser_download_url", pos);
-        if (cand.find("MacacoLive.exe") != std::string::npos && cand.rfind("https://", 0) == 0) {
+        if (cand.find("BananaLive.exe") != std::string::npos && cand.rfind("https://", 0) == 0) {
             return cand;
         }
         searchPos = pos + 20;
@@ -277,7 +277,7 @@ inline std::string FindExeDownloadUrl(const std::string& json) {
 }
 
 inline std::wstring ResolveUpdateUrl() {
-    // Allow optional override via update-url.txt beside MacacoLive.exe
+    // Allow optional override via update-url.txt beside BananaLive.exe
     std::wstring exe = GetExePath();
     size_t slash = exe.find_last_of(L"\\/");
     if (slash != std::wstring::npos) {
@@ -303,7 +303,7 @@ inline bool GetRedirectVersionFallback(std::wstring& outTag, std::wstring& outDo
     outDownloadUrl.clear();
 
     HINTERNET hSession = WinHttpOpen(
-        L"MacacoLive-Updater/1.5",
+        L"BananaLive-Updater/2.1",
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
@@ -320,7 +320,7 @@ inline bool GetRedirectVersionFallback(std::wstring& outTag, std::wstring& outDo
     HINTERNET hRequest = WinHttpOpenRequest(
         hConnect,
         L"HEAD",
-        L"/MarcosVino/MacacoLive/releases/latest",
+        L"/MarcosVino/BananaLive/releases/latest",
         nullptr,
         WINHTTP_NO_REFERER,
         WINHTTP_DEFAULT_ACCEPT_TYPES,
@@ -353,7 +353,7 @@ inline bool GetRedirectVersionFallback(std::wstring& outTag, std::wstring& outDo
                 std::wstring tag = loc.substr(tagPos + 5);
                 if (!tag.empty()) {
                     outTag = tag;
-                    outDownloadUrl = L"https://github.com/MarcosVino/MacacoLive/releases/download/" + tag + L"/MacacoLive.exe";
+                    outDownloadUrl = L"https://github.com/MarcosVino/BananaLive/releases/download/" + tag + L"/BananaLive.exe";
                     ok = true;
                 }
             }
@@ -505,7 +505,7 @@ inline bool DownloadAndApplyOfficialUpdate(bool startInTray, std::wstring& outEr
         return true;
     }
 
-    outError = L"Atualizado com sucesso, mas falhou ao reabrir. Abra o MacacoLive novamente.";
+    outError = L"Atualizado com sucesso, mas falhou ao reabrir. Abra o BananaLive novamente.";
     return false;
 }
 

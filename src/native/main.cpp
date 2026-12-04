@@ -247,7 +247,7 @@ public:
         m_hwnd = CreateWindowExW(
             0,
             wc.lpszClassName,
-            L"MacacoLive",
+            L"BananaLive",
             WS_OVERLAPPEDWINDOW,
             posX,
             posY,
@@ -311,7 +311,16 @@ private:
             base = localAppData;
             CoTaskMemFree(localAppData);
         }
-        base += L"\\MacacoLive";
+        // Preserve existing MacacoLive WebView2 profile on upgrade so users stay signed in;
+        // fresh installations use %LOCALAPPDATA%\BananaLive.
+        std::wstring legacyBase = base + L"\\MacacoLive";
+        std::wstring bananaBase = base + L"\\BananaLive";
+        if (GetFileAttributesW((legacyBase + L"\\WebView2Profile").c_str()) != INVALID_FILE_ATTRIBUTES &&
+            GetFileAttributesW((bananaBase + L"\\WebView2Profile").c_str()) == INVALID_FILE_ATTRIBUTES) {
+            base = legacyBase;
+        } else {
+            base = bananaBase;
+        }
         CreateDirectoryW(base.c_str(), nullptr);
 
         std::wstring profile = base + L"\\WebView2Profile";
@@ -355,8 +364,8 @@ private:
                     if (FAILED(result) || !env) {
                         MessageBoxW(
                             m_hwnd,
-                            L"Não foi possível abrir o MacacoLive.\nVerifique se o Microsoft Edge WebView2 Runtime está instalado.",
-                            L"MacacoLive",
+                            L"Não foi possível abrir o BananaLive.\nVerifique se o Microsoft Edge WebView2 Runtime está instalado.",
+                            L"BananaLive",
                             MB_OK | MB_ICONERROR);
                         return result;
                     }
@@ -377,7 +386,7 @@ private:
             MessageBoxW(
                 m_hwnd,
                 L"O Microsoft Edge WebView2 Runtime não foi encontrado neste Windows.\nBaixe gratuitamente no site da Microsoft e tente abrir novamente.",
-                L"MacacoLive",
+                L"BananaLive",
                 MB_OK | MB_ICONERROR);
         }
     }
@@ -1160,7 +1169,7 @@ private:
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
             nid.uCallbackMessage = WM_APP_TRAY_ICON;
             nid.hIcon = LoadIconW(m_hInst, MAKEINTRESOURCEW(101));
-            wcsncpy_s(nid.szTip, L"MacacoLive / MacacoDesk (Ativo em segundo plano)", _TRUNCATE);
+            wcsncpy_s(nid.szTip, L"BananaLive / BananaDesk (Ativo em segundo plano)", _TRUNCATE);
             if (Shell_NotifyIconW(NIM_ADD, &nid)) {
                 m_trayIconVisible = true;
             }
@@ -1241,15 +1250,15 @@ private:
 
         if (!m_trayIconVisible) {
             nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-            wcsncpy_s(nid.szTip, tooltip.empty() ? L"MacacoLive / MacacoDesk" : tooltip.c_str(), _TRUNCATE);
+            wcsncpy_s(nid.szTip, tooltip.empty() ? L"BananaLive / BananaDesk" : tooltip.c_str(), _TRUNCATE);
             if (Shell_NotifyIconW(NIM_ADD, &nid)) {
                 m_trayIconVisible = true;
             }
         }
 
         nid.uFlags = NIF_TIP | NIF_INFO;
-        wcsncpy_s(nid.szTip, tooltip.empty() ? L"MacacoLive / MacacoDesk (Ativo)" : tooltip.c_str(), _TRUNCATE);
-        wcsncpy_s(nid.szInfoTitle, title.empty() ? L"MacacoDesk" : title.c_str(), _TRUNCATE);
+        wcsncpy_s(nid.szTip, tooltip.empty() ? L"BananaLive / BananaDesk (Ativo)" : tooltip.c_str(), _TRUNCATE);
+        wcsncpy_s(nid.szInfoTitle, title.empty() ? L"BananaDesk" : title.c_str(), _TRUNCATE);
         wcsncpy_s(nid.szInfo, body.c_str(), _TRUNCATE);
         nid.dwInfoFlags = warning ? NIIF_WARNING : NIIF_INFO;
         Shell_NotifyIconW(NIM_MODIFY, &nid);
@@ -1258,7 +1267,7 @@ private:
     void ShowTrayMenu() {
         HMENU menu = CreatePopupMenu();
         if (!menu) return;
-        AppendMenuW(menu, MF_STRING, ID_TRAY_OPEN, L"Abrir MacacoLive / MacacoDesk");
+        AppendMenuW(menu, MF_STRING, ID_TRAY_OPEN, L"Abrir BananaLive / BananaDesk");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, ID_TRAY_EXIT, L"Sair");
         POINT pt{};

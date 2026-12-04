@@ -36,7 +36,7 @@ import {
   type DeskTurnConfig,
 } from './deskTypes';
 
-export const DESK_APP_VERSION = '2.0.0';
+export const DESK_APP_VERSION = '2.1.0';
 
 function prioritizeH264(transceiver: RTCRtpTransceiver) {
   try {
@@ -531,9 +531,9 @@ export class MacacoDeskHost {
       this.pendingSupport = { req, transport };
       this.cb.onSupportRequest(req);
       void deskBridge.notifyHost(
-        'MacacoDesk — Pedido de suporte',
-        `${req.clientName} pediu controle deste PC. Abra o MacacoLive para aceitar ou recusar.`,
-        'MacacoDesk (Aguardando aprovação)',
+        'BananaDesk — Pedido de suporte',
+        `${req.clientName} pediu controle deste PC. Abra o BananaLive para aceitar ou recusar.`,
+        'BananaDesk (Aguardando aprovação)',
         false
       );
       return;
@@ -593,7 +593,7 @@ export class MacacoDeskHost {
         if (this.failedPinAttempts >= 3) {
           const alertTxt = `${this.failedPinAttempts} tentativas de PIN incorretas de "${pending.clientName}".`;
           this.cb.onSecurityAlert?.(alertTxt);
-          void deskBridge.notifyHost('Alerta MacacoDesk', alertTxt, 'MacacoDesk — Alerta de PIN', true);
+          void deskBridge.notifyHost('Alerta BananaDesk', alertTxt, 'BananaDesk — Alerta de PIN', true);
         }
 
         await this.reply(transport, env.from, env.sessionId, {
@@ -747,9 +747,9 @@ export class MacacoDeskHost {
       });
       this.cb.onAccessLogUpdated?.(log);
       void deskBridge.notifyHost(
-        'MacacoDesk — Sessão iniciada',
+        'BananaDesk — Sessão iniciada',
         `${clientName} conectou neste PC (${mode === 'account' ? 'Meus PCs' : 'Suporte'}).`,
-        `MacacoDesk: CONTROLADO POR ${clientName}`,
+        `BananaDesk: CONTROLADO POR ${clientName}`,
         false
       );
 
@@ -1017,9 +1017,9 @@ export class MacacoDeskHost {
           this.sendReliable({ t: 'file-ack', transferId: msg.id, ok: true, path: finalPath });
           if (msg.commit && finalPath) {
             void deskBridge.notifyHost(
-              'MacacoDesk — Arquivo recebido',
+              'BananaDesk — Arquivo recebido',
               `Salvo em ${finalPath}`,
-              `MacacoDesk: CONTROLADO POR ${this.activeSession.clientName}`,
+              `BananaDesk: CONTROLADO POR ${this.activeSession.clientName}`,
               false
             );
           }
@@ -1222,9 +1222,9 @@ export class MacacoDeskHost {
       });
       this.cb.onAccessLogUpdated?.(updated);
       void deskBridge.notifyHost(
-        'MacacoDesk — Sessão encerrada',
+        'BananaDesk — Sessão encerrada',
         reason,
-        'MacacoLive / MacacoDesk (Stand-by)',
+        'BananaLive / BananaDesk (Stand-by)',
         false
       );
       if (this.lockOnDisconnect && sess.mode === 'account') {

@@ -1,4 +1,4 @@
-export const PUBLIC_APP_URL = 'https://marcosvino.github.io/MacacoLive/app/';
+export const PUBLIC_APP_URL = 'https://usebananalive.netlify.app/app/';
 
 export type ParsedMacacoLink =
   | {

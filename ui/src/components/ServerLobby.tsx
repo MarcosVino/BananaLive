@@ -183,7 +183,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
       await onJoinDirectLink(quickLinkInput);
       setQuickLinkInput('');
     } catch (err: any) {
-      setQuickLinkError(err?.message || 'Cole um link válido do MacacoLive.');
+      setQuickLinkError(err?.message || 'Cole um link válido do BananaLive.');
     } finally {
       setQuickLinkBusy(false);
     }
@@ -693,7 +693,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                 <div className="input-row">
                   <input
                     className="input"
-                    placeholder="https://marcosvino.github.io/MacacoLive/app/?..."
+                    placeholder="https://usebananalive.netlify.app/app/?..."
                     value={quickLinkInput}
                     onChange={(e) => {
                       setQuickLinkInput(e.target.value);
@@ -879,7 +879,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                   <span className="field-label">Link direto ou convite</span>
                   <input
                     className="input"
-                    placeholder="https://marcosvino.github.io/MacacoLive/app/?..."
+                    placeholder="https://usebananalive.netlify.app/app/?..."
                     value={inviteInput}
                     onChange={(e) => setInviteInput(e.target.value)}
                     autoFocus

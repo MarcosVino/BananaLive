@@ -1,13 +1,13 @@
-# MacacoLive
+# BananaLive & BananaDesk
 
-Aplicativo Windows nativo em arquivo único (`~816 KB`) para compartilhamento de tela e som estéreo P2P entre amigos, sem custo de servidor e sem eco da call do Discord.
+Aplicativo Windows portátil em arquivo único (`~1.4 MB`) + Web App em **[usebananalive.netlify.app](https://usebananalive.netlify.app)** para compartilhamento de tela e som estéreo P2P sem eco do Discord, servidores estilo Discord e acesso remoto ao próprio PC (**BananaDesk**).
 
 ---
 
-## Como Mandar e Usar com os Amigos
+## Como Usar
 
-* **Arquivo único direto:** [dist/MacacoLive.exe](./dist/MacacoLive.exe) (~816 KB — não precisa instalar nada nem de pasta `wwwroot` junto; é só clicar duas vezes e abrir).
-* **Para jogar no chat do Discord:** envie `dist\MacacoLive.exe` direto ou `dist\MacacoLive.zip` (~310 KB, caso o Discord barre anexo com extensão `.exe`).
+* **Site e Web App (PC e celular):** https://usebananalive.netlify.app (`/app/` para abrir direto o Web App).
+* **Executável portátil Windows:** baixe `BananaLive.exe` em [Releases](https://github.com/MarcosVino/BananaLive/releases/latest) (ou `BananaLive.zip` caso o Discord bloqueie `.exe`).
 
 ---
 
@@ -19,4 +19,4 @@ Na raiz do projeto, execute no PowerShell:
 .\scripts\build-portable.ps1
 ```
 
-O script compila a interface (`ui/`), embute todos os arquivos web em memória (`src/native/embedded_assets.h`) e gera `dist\MacacoLive.exe` e `dist\MacacoLive.zip` em C++20 estático.
+O script compila a interface (`ui/`), embute todos os arquivos web em memória (`src/native/embedded_assets.h`), gera `dist\BananaLive.exe` e `dist\BananaLive.zip` em C++20 estático e atualiza automaticamente o SHA-256 em `site\version.json`.

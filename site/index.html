@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <title>MacacoLive &amp; MacacoDesk — Tela limpa, servidores e acesso remoto do seu PC</title>
+    <title>BananaLive &amp; BananaDesk — Tela limpa, servidores e acesso remoto do seu PC</title>
     <meta
       name="description"
-      content="Transmita tela e som limpo do Windows sem vazar a call do Discord e acesse seu próprio PC remotamente pelo MacacoDesk — com som, toque no celular, envio de arquivos e segurança blindada."
+      content="Transmita tela e som limpo do Windows sem vazar a call do Discord e acesse seu próprio PC remotamente pelo BananaDesk — com som, toque no celular, envio de arquivos e segurança blindada."
     />
     <link rel="icon" type="image/png" href="./logo.png" />
     <link rel="stylesheet" href="./styles.css" />
@@ -20,15 +20,15 @@
   <body>
     <header class="nav">
       <div class="wrap nav-inner">
-        <a class="brand" href="#topo" aria-label="MacacoLive">
+        <a class="brand" href="#topo" aria-label="BananaLive">
           <img src="./logo.png" width="30" height="30" alt="" />
-          <span>MacacoLive</span>
+          <span>BananaLive</span>
         </a>
         <nav class="nav-links">
           <a href="#como-funciona">Como funciona</a>
           <a href="#recursos">Recursos</a>
           <a
-            href="https://github.com/MarcosVino/MacacoLive/releases"
+            href="https://github.com/MarcosVino/BananaLive/releases"
             target="_blank"
             rel="noopener noreferrer"
             >Versões</a
@@ -44,14 +44,14 @@
           <div class="hero-copy">
             <div class="release-line num">
               <span class="dot" aria-hidden="true"></span>
-              <span id="release-meta">Windows 10 e 11 · v2.0.0 · ~1.4 MB</span>
+              <span id="release-meta">Windows 10 e 11 · v2.1.0 · ~1.4 MB</span>
             </div>
 
             <h1>Compartilhe a tela sem eco da call — e controle seu PC de qualquer lugar.</h1>
 
             <p class="lead">
               Transmita em alta qualidade pelo Windows com o áudio do Discord isolado
-              em salas com servidores e links diretos — e use o <strong>MacacoDesk</strong>
+              em salas com servidores e links diretos — e use o <strong>BananaDesk</strong>
               embutido para acessar seu PC pessoal pelo navegador ou celular com som,
               múltiplos monitores e segurança reforçada.
             </p>
@@ -60,7 +60,7 @@
               <a
                 id="dl-btn"
                 class="btn btn-primary"
-                href="https://github.com/MarcosVino/MacacoLive/releases/latest/download/MacacoLive.exe"
+                href="https://github.com/MarcosVino/BananaLive/releases/latest/download/BananaLive.exe"
               >
                 <svg
                   width="18"
@@ -77,7 +77,7 @@
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                <span id="dl-label">Baixar MacacoLive v2.0.0</span>
+                <span id="dl-label">Baixar BananaLive v2.1.0</span>
               </a>
 
               <a class="btn btn-secondary" href="./app/">
@@ -101,7 +101,7 @@
 
             <div class="hero-pills">
               <span>Live sem limite de bitrate</span>
-              <span>MacacoDesk (acesso remoto)</span>
+              <span>BananaDesk (acesso remoto)</span>
               <span>Android, iPhone &amp; PC na porta 443</span>
             </div>
 
@@ -114,7 +114,7 @@
             </p>
           </div>
 
-          <div class="preview" aria-label="Prévia da interface do MacacoLive">
+          <div class="preview" aria-label="Prévia da interface do BananaLive">
             <div class="preview-top">
               <div class="preview-brand">
                 <img src="./logo.png" width="22" height="22" alt="" />
@@ -293,7 +293,7 @@
               </p>
             </article>
             <article class="feat">
-              <h3>MacacoDesk: acesso remoto ao seu PC</h3>
+              <h3>BananaDesk: acesso remoto ao seu PC</h3>
               <p>
                 Deixe seu PC de casa na bandeja com PIN protegido por DPAPI e
                 PBKDF2, acesse pelo celular ou trabalho na porta 443 com áudio,
@@ -304,7 +304,7 @@
               <h3>Atualização blindada com SHA-256</h3>
               <p>
                 Atualize o executável em 1 clique — até remotamente pelo
-                MacacoDesk — com verificação criptográfica SHA-256, inicialização
+                BananaDesk — com verificação criptográfica SHA-256, inicialização
                 automática opcional e reconexão inteligente de rede.
               </p>
             </article>
@@ -315,11 +315,11 @@
 
     <footer class="footer">
       <div class="wrap footer-inner">
-        <span>MacacoLive · Windows 10 e 11 (x64) + Web no celular</span>
+        <span>BananaLive · Windows 10 e 11 (x64) + Web no celular</span>
         <div class="footer-links">
           <a href="./app/">Abrir Web App</a>
           <a
-            href="https://github.com/MarcosVino/MacacoLive/releases/latest"
+            href="https://github.com/MarcosVino/BananaLive/releases/latest"
             target="_blank"
             rel="noopener noreferrer"
             >Notas da versão</a
@@ -340,24 +340,24 @@
               const btn = document.getElementById('dl-btn');
               if (btn && v.url) btn.href = v.url;
               const lbl = document.getElementById('dl-label');
-              if (lbl) lbl.textContent = `Baixar MacacoLive v${v.version}`;
+              if (lbl) lbl.textContent = `Baixar BananaLive v${v.version}`;
               return;
             }
           }
         } catch {}
         try {
           const res = await fetch(
-            'https://api.github.com/repos/MarcosVino/MacacoLive/releases/latest',
+            'https://api.github.com/repos/MarcosVino/BananaLive/releases/latest',
             { headers: { Accept: 'application/vnd.github+json' } }
           );
           if (!res.ok) return;
           const data = await res.json();
           const exe = Array.isArray(data.assets)
-            ? data.assets.find((a) => a.name === 'MacacoLive.exe')
+            ? data.assets.find((a) => a.name === 'BananaLive.exe')
             : null;
           if (!exe) return;
 
-          const ver = data.tag_name || 'v2.0.0';
+          const ver = data.tag_name || 'v2.1.0';
           const kb = Math.round(exe.size / 1024);
           const sizeLabel =
             kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
@@ -372,7 +372,7 @@
           }
           const lbl = document.getElementById('dl-label');
           if (lbl) {
-            lbl.textContent = `Baixar MacacoLive ${ver}`;
+            lbl.textContent = `Baixar BananaLive ${ver}`;
           }
         } catch {}
       })();

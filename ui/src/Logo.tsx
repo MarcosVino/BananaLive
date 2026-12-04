@@ -4,7 +4,7 @@ interface LogoMarkProps {
 }
 
 /**
- * MacacoLive mark. Geometry mirrors scripts/make-icon.ps1 so the
+ * BananaLive mark. Geometry mirrors scripts/make-icon.ps1 so the
  * in-app logo and the Windows .ico are the same drawing.
  */
 export function LogoMark({ size = 32, title }: LogoMarkProps) {
@@ -46,7 +46,7 @@ export function Wordmark({ size = 32 }: { size?: number }) {
   return (
     <div className="wordmark">
       <LogoMark size={size} />
-      <span className="wordmark-text">MacacoLive</span>
+      <span className="wordmark-text">BananaLive</span>
     </div>
   );
 }

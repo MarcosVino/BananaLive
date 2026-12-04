@@ -3,7 +3,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $uiDir = Join-Path $root "ui"
 $nativeDir = Join-Path $root "src\native"
 $distDir = Join-Path $root "dist"
-$outExe = Join-Path $distDir "MacacoLive.exe"
+$outExe = Join-Path $distDir "BananaLive.exe"
 
 Write-Host "==> [1/3] Compilando interface React + Vite..." -ForegroundColor Cyan
 Push-Location $uiDir
@@ -39,7 +39,7 @@ if errorlevel 1 exit /b 1
 del /q main.obj app.res 2>nul
 "@
 
-$batFile = Join-Path $env:TEMP "build_macacolive_native.bat"
+$batFile = Join-Path $env:TEMP "build_bananalive_native.bat"
 [System.IO.File]::WriteAllText($batFile, $buildCmd, [System.Text.Encoding]::ASCII)
 cmd.exe /c "`"$batFile`""
 if ($LASTEXITCODE -ne 0) {
@@ -50,7 +50,7 @@ $sizeKB = [math]::Round((Get-Item $outExe).Length / 1KB, 0)
 $sizeMB = [math]::Round((Get-Item $outExe).Length / 1MB, 2)
 $exeSha256 = (Get-FileHash -Path $outExe -Algorithm SHA256).Hash.ToLowerInvariant()
 
-$outZip = Join-Path $distDir "MacacoLive.zip"
+$outZip = Join-Path $distDir "BananaLive.zip"
 if (Test-Path $outZip) { Remove-Item -Force $outZip }
 Compress-Archive -Path $outExe -DestinationPath $outZip -Force
 $zipKB = [math]::Round((Get-Item $outZip).Length / 1KB, 0)
@@ -68,6 +68,6 @@ if (Test-Path $verJsonPath) {
 }
 
 Write-Host ""
-Write-Host "MacacoLive pronto em arquivo unico: $outExe ($sizeMB MB / $sizeKB KB)" -ForegroundColor Green
+Write-Host "BananaLive pronto em arquivo unico: $outExe ($sizeMB MB / $sizeKB KB)" -ForegroundColor Green
 Write-Host "SHA-256: $exeSha256" -ForegroundColor Yellow
 Write-Host "Versao ZIP (caso o Discord bloqueie extensao .exe): $outZip ($zipKB KB)" -ForegroundColor Green

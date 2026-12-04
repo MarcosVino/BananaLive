@@ -547,7 +547,7 @@ public:
         inBlob.cbData = static_cast<DWORD>(utf8.size());
 
         DATA_BLOB outBlob{};
-        if (!CryptProtectData(&inBlob, L"MacacoDeskSecret", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
+        if (!CryptProtectData(&inBlob, L"BananaDeskSecret", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
             return false;
         }
 
@@ -563,9 +563,16 @@ public:
     }
 
     std::wstring LoadDpapiSecret(const std::wstring& keyName) const {
-        std::wstring path = GetSecretFilePath(keyName);
+        std::wstring path = GetSecretFilePath(keyName, false);
         if (path.empty()) return L"";
         HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) {
+            // Backward-compatible fallback for secrets created before BananaLive rebrand
+            std::wstring legacy = GetSecretFilePath(keyName, true);
+            if (!legacy.empty()) {
+                h = CreateFileW(legacy.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            }
+        }
         if (h == INVALID_HANDLE_VALUE) return L"";
 
         DWORD fileSize = GetFileSize(h, nullptr);
@@ -599,8 +606,10 @@ public:
     }
 
     void DeleteDpapiSecret(const std::wstring& keyName) const {
-        std::wstring path = GetSecretFilePath(keyName);
+        std::wstring path = GetSecretFilePath(keyName, false);
         if (!path.empty()) DeleteFileW(path.c_str());
+        std::wstring legacy = GetSecretFilePath(keyName, true);
+        if (!legacy.empty()) DeleteFileW(legacy.c_str());
     }
 
     // ---------------- Windows Auto-Start (HKCU Run, No Admin Needed) ----------------
@@ -611,7 +620,10 @@ public:
         }
         DWORD type = 0;
         DWORD size = 0;
-        LSTATUS st = RegQueryValueExW(hKey, L"MacacoLive", nullptr, &type, nullptr, &size);
+        LSTATUS st = RegQueryValueExW(hKey, L"BananaLive", nullptr, &type, nullptr, &size);
+        if (st != ERROR_SUCCESS) {
+            st = RegQueryValueExW(hKey, L"MacacoLive", nullptr, &type, nullptr, &size);
+        }
         RegCloseKey(hKey);
         return st == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ) && size > 2;
     }
@@ -628,11 +640,14 @@ public:
             if (len > 0) {
                 std::wstring cmd = L"\"" + std::wstring(exeBuf, len) + L"\" --tray";
                 DWORD bytes = static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t));
-                ok = RegSetValueExW(hKey, L"MacacoLive", 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), bytes) == ERROR_SUCCESS;
+                ok = RegSetValueExW(hKey, L"BananaLive", 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), bytes) == ERROR_SUCCESS;
+                RegDeleteValueW(hKey, L"MacacoLive");
             }
         } else {
-            LSTATUS st = RegDeleteValueW(hKey, L"MacacoLive");
-            ok = (st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND);
+            LSTATUS st1 = RegDeleteValueW(hKey, L"BananaLive");
+            LSTATUS st2 = RegDeleteValueW(hKey, L"MacacoLive");
+            ok = (st1 == ERROR_SUCCESS || st1 == ERROR_FILE_NOT_FOUND) &&
+                 (st2 == ERROR_SUCCESS || st2 == ERROR_FILE_NOT_FOUND);
         }
         RegCloseKey(hKey);
         return ok;
@@ -642,12 +657,12 @@ public:
         return LockWorkStation() != FALSE;
     }
 
-    // ---------------- Safe File Receiver (Downloads\MacacoDesk\) ----------------
+    // ---------------- Safe File Receiver (Downloads\BananaDesk\) ----------------
     bool BeginReceiveFile(const std::wstring& transferId, const std::wstring& rawFileName, uint64_t expectedSize, std::wstring& outDisplayPath) {
         constexpr uint64_t kMaxFileBytes = 250ULL * 1024ULL * 1024ULL;
         if (transferId.empty() || expectedSize > kMaxFileBytes) return false;
 
-        std::wstring dir = GetDownloadsMacacoDeskDir();
+        std::wstring dir = GetDownloadsBananaDeskDir();
         if (dir.empty()) return false;
         std::wstring cleanName = SanitizeFileName(rawFileName);
         if (cleanName.empty()) cleanName = L"arquivo_recebido.bin";
@@ -738,27 +753,31 @@ private:
         return out;
     }
 
-    static std::wstring GetSecretFilePath(const std::wstring& rawKey) {
+    static std::wstring GetSecretFilePath(const std::wstring& rawKey, bool legacy = false) {
         std::wstring key = SanitizeKeyName(rawKey);
         if (key.empty()) return L"";
         PWSTR localAppData = nullptr;
         if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localAppData)) || !localAppData) {
             return L"";
         }
-        std::wstring dir = std::wstring(localAppData) + L"\\MacacoLive";
+        std::wstring dir = std::wstring(localAppData) + (legacy ? L"\\MacacoLive" : L"\\BananaLive");
         CoTaskMemFree(localAppData);
-        CreateDirectoryW(dir.c_str(), nullptr);
-        dir += L"\\secrets";
-        CreateDirectoryW(dir.c_str(), nullptr);
+        if (!legacy) {
+            CreateDirectoryW(dir.c_str(), nullptr);
+            dir += L"\\secrets";
+            CreateDirectoryW(dir.c_str(), nullptr);
+        } else {
+            dir += L"\\secrets";
+        }
         return dir + L"\\" + key + L".dpapi";
     }
 
-    static std::wstring GetDownloadsMacacoDeskDir() {
+    static std::wstring GetDownloadsBananaDeskDir() {
         PWSTR dlDir = nullptr;
         if (FAILED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &dlDir)) || !dlDir) {
             return L"";
         }
-        std::wstring dir = std::wstring(dlDir) + L"\\MacacoDesk";
+        std::wstring dir = std::wstring(dlDir) + L"\\BananaDesk";
         CoTaskMemFree(dlDir);
         CreateDirectoryW(dir.c_str(), nullptr);
         return dir;

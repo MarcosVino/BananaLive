@@ -35,10 +35,11 @@ Replace-InFile "src\native\app.rc" "FILEVERSION \d+,\d+,\d+,\d+" "FILEVERSION $C
 Replace-InFile "src\native\app.rc" "PRODUCTVERSION \d+,\d+,\d+,\d+" "PRODUCTVERSION $CommaVer"
 Replace-InFile "src\native\app.rc" 'VALUE "FileVersion", "[^"]+"' "VALUE `"FileVersion`", `"$Dot4Ver`""
 Replace-InFile "src\native\app.rc" 'VALUE "ProductVersion", "[^"]+"' "VALUE `"ProductVersion`", `"$Dot4Ver`""
+Replace-InFile "src\native\app.manifest" 'assemblyIdentity version="[^"]+"' "assemblyIdentity version=`"$Dot4Ver`""
 Replace-InFile "site\index.html" "Windows 10 e 11 · v\d+\.\d+\.\d+" "Windows 10 e 11 · v$Version"
-Replace-InFile "site\index.html" "Baixar MacacoLive v\d+\.\d+\.\d+" "Baixar MacacoLive v$Version"
+Replace-InFile "site\index.html" "Baixar BananaLive v\d+\.\d+\.\d+" "Baixar BananaLive v$Version"
 Replace-InFile "site\index.html" "const ver = data\.tag_name \|\| 'v[^']+';" "const ver = data.tag_name || 'v$Version';"
 Replace-InFile "site\version.json" '"version":\s*"[^"]+"' "`"version`": `"$Version`""
-Replace-InFile "site\version.json" 'releases/download/v[^/]+/MacacoLive\.exe' "releases/download/v$Version/MacacoLive.exe"
+Replace-InFile "site\version.json" 'releases/download/v[^/]+/BananaLive\.exe' "releases/download/v$Version/BananaLive.exe"
 
 Write-Host "`nAll version files synchronized to $Version." -ForegroundColor Cyan

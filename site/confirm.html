@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <title>MacacoLive — Finalizar cadastro</title>
+    <title>BananaLive — Finalizar cadastro</title>
     <meta
       name="description"
-      content="Confirme seu e-mail e finalize sua conta no MacacoLive."
+      content="Confirme seu e-mail e finalize sua conta no BananaLive."
     />
     <link rel="icon" type="image/png" href="./logo.png" />
     <link rel="stylesheet" href="./styles.css" />
@@ -15,14 +15,14 @@
   <body>
     <header class="nav">
       <div class="wrap nav-inner">
-        <a class="brand" href="./" aria-label="MacacoLive">
+        <a class="brand" href="./" aria-label="BananaLive">
           <img src="./logo.png" width="30" height="30" alt="" />
-          <span>MacacoLive</span>
+          <span>BananaLive</span>
         </a>
         <nav class="nav-links">
           <a href="./">Página inicial</a>
           <a
-            href="https://github.com/MarcosVino/MacacoLive/releases/latest"
+            href="https://github.com/MarcosVino/BananaLive/releases/latest"
             target="_blank"
             rel="noopener noreferrer"
             >Baixar app</a
@@ -52,7 +52,7 @@
           <h1>Confirmar e finalizar cadastro</h1>
           <p class="confirm-copy">
             Clique no botão abaixo para ativar seu e-mail com segurança e liberar
-            sua conta no MacacoLive.
+            sua conta no BananaLive.
           </p>
           <div class="confirm-actions">
             <button id="btn-verify-token" type="button" class="btn btn-primary">
@@ -92,7 +92,7 @@
 
           <div class="confirm-steps">
             <div>
-              <strong>1.</strong> Abra o aplicativo <strong>MacacoLive.exe</strong> no Windows.
+              <strong>1.</strong> Abra o aplicativo <strong>BananaLive.exe</strong> no Windows.
             </div>
             <div>
               <strong>2.</strong> Faça login com o seu e-mail e a senha que você cadastrou.
@@ -111,7 +111,7 @@
           </div>
           <h1>Escolha uma nova senha</h1>
           <p class="confirm-copy">
-            Digite abaixo a nova senha da sua conta MacacoLive.
+            Digite abaixo a nova senha da sua conta BananaLive.
           </p>
           <form id="recovery-form" class="confirm-form">
             <div class="confirm-field">
@@ -136,7 +136,7 @@
           <div id="manual-badge" class="confirm-badge">
             <span>Confirmação de conta</span>
           </div>
-          <h1 id="manual-title">Finalize seu registro no MacacoLive</h1>
+          <h1 id="manual-title">Finalize seu registro no BananaLive</h1>
           <p id="manual-copy" class="confirm-copy">
             Se o link expirou ou você recebeu um código de 6 dígitos no e-mail,
             confirme pelo código ou peça um novo link abaixo.
@@ -187,7 +187,7 @@
 
     <footer class="footer">
       <div class="wrap footer-inner">
-        <span>MacacoLive · Windows 10 e 11 (x64)</span>
+        <span>BananaLive · Windows 10 e 11 (x64)</span>
         <a href="./">Voltar para a página principal</a>
       </div>
     </footer>
@@ -306,7 +306,7 @@
         function mapFriendlyError(raw) {
           const text = String(raw || '').toLowerCase();
           if (text.includes('expired') || text.includes('otp_expired')) {
-            return 'Esse link expirou ou já foi usado antes. Tente fazer login no MacacoLive ou reenvie a confirmação abaixo.';
+            return 'Esse link expirou ou já foi usado antes. Tente fazer login no BananaLive ou reenvie a confirmação abaixo.';
           }
           if (text.includes('invalid') || text.includes('token')) {
             return 'Link ou código inválido. Peça um novo e-mail de confirmação abaixo.';
@@ -427,7 +427,7 @@
               if (title) title.textContent = 'Senha atualizada!';
               if (copy) {
                 copy.textContent =
-                  'Sua nova senha já está valendo. Agora é só abrir o MacacoLive e entrar.';
+                  'Sua nova senha já está valendo. Agora é só abrir o BananaLive e entrar.';
               }
               showSuccessUser(user);
               showView('success');

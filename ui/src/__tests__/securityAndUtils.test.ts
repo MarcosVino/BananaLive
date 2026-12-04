@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translateAuthError } from '../authErrors';
 import {
+  PUBLIC_APP_URL,
   buildQuickRoomUrl,
   buildServerInviteUrl,
   generateQuickRoomCreds,
@@ -19,7 +20,7 @@ import {
 } from '../macacodesk/deskCrypto';
 import type { DeskSignalEnvelope } from '../macacodesk/deskTypes';
 
-describe('MacacoDesk Crypto & Security Hardening (v2.0.0)', () => {
+describe('BananaDesk Crypto & Security Hardening', () => {
   it('uses >= 100k PBKDF2 iterations and produces deterministic salted hashes', async () => {
     expect(PBKDF2_ITERATIONS).toBeGreaterThanOrEqual(100_000);
     const h1 = await hashDevicePin('pc_abc12345', '8492', 'user-1');
@@ -99,7 +100,14 @@ describe('MacacoDesk Crypto & Security Hardening (v2.0.0)', () => {
   });
 });
 
-describe('Direct Invite & Quick Room Links', () => {
+describe('Direct Invite & Quick Room Links (BananaLive)', () => {
+  it('uses the official usebananalive.netlify.app URL for shareable links', () => {
+    expect(PUBLIC_APP_URL).toBe('https://usebananalive.netlify.app/app/');
+    expect(buildServerInviteUrl('ab12cd34')).toBe(
+      'https://usebananalive.netlify.app/app/?convite=AB12CD34'
+    );
+  });
+
   it('builds and parses server invite URLs with optional channel', () => {
     const url = buildServerInviteUrl('ab12cd34', 'srv-cinema');
     expect(parseMacacoLink(url)).toEqual({
