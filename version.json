@@ -1,7 +1,7 @@
 {
-    "version":  "2.0.0",
+    "version":  "2.1.0",
     "size":  "~1.4 MB",
-    "url":  "https://github.com/MarcosVino/MacacoLive/releases/download/v2.0.0/MacacoLive.exe",
-    "notes":  "v2.0.0: Blindagem completa de seguranca (PBKDF2 120k, HMAC de sinalizacao, DPAPI no Windows, updater com SHA-256, CSP/WebView2 lockdown, lockout progressivo), sinalizacao via Supabase 443, reconexao automatica ICE, envio de arquivos Drag \u0026 Drop, qualidade adaptativa, modo So Ver, auto-start com o Windows e controle remoto de update/lock/restart.",
-    "sha256":  "b7f5a1d9b0d486215f58424386eabdae833853cdc2dd08f15a186a05e197ac71"
+    "url":  "https://github.com/MarcosVino/BananaLive/releases/download/v2.1.0/BananaLive.exe",
+    "notes":  "v2.1.0: Novo nome oficial BananaLive \u0026 BananaDesk, novo endereco curto usebananalive.netlify.app, repositorio MarcosVino/BananaLive e preservacao automatica da sessao e PINs DPAPI ao atualizar.",
+    "sha256":  "b90566f47c80de4c6f71bc93529530c02f4ccebc090c2c3b4460e8e639f53265"
 }
