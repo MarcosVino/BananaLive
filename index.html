@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <title>MacacoLive — Tela, som limpo e salas por link para assistir junto</title>
+    <title>MacacoLive &amp; MacacoDesk — Tela limpa, servidores e acesso remoto do seu PC</title>
     <meta
       name="description"
-      content="Transmita tela e som limpo do Windows sem vazar a call do Discord. Entre por link direto com aprovação pelo dono, servidores estilo Discord, chat e suporte para assistir pelo celular."
+      content="Transmita tela e som limpo do Windows sem vazar a call do Discord e acesse seu próprio PC remotamente pelo MacacoDesk — com som, toque no celular, envio de arquivos e segurança blindada."
     />
     <link rel="icon" type="image/png" href="./logo.png" />
     <link rel="stylesheet" href="./styles.css" />
@@ -44,15 +44,16 @@
           <div class="hero-copy">
             <div class="release-line num">
               <span class="dot" aria-hidden="true"></span>
-              <span id="release-meta">Windows 10 e 11 · v1.9.3 · ~1.4 MB</span>
+              <span id="release-meta">Windows 10 e 11 · v2.0.0 · ~1.4 MB</span>
             </div>
 
-            <h1>Compartilhe a tela sem eco da call — e assista até do celular.</h1>
+            <h1>Compartilhe a tela sem eco da call — e controle seu PC de qualquer lugar.</h1>
 
             <p class="lead">
-              Transmita em alta qualidade pelo Windows com o áudio do Discord isolado.
-              Mande um link direto em vez de nome de sala e senha, monte servidores
-              estilo Discord e aprove quem entra com 1 clique.
+              Transmita em alta qualidade pelo Windows com o áudio do Discord isolado
+              em salas com servidores e links diretos — e use o <strong>MacacoDesk</strong>
+              embutido para acessar seu PC pessoal pelo navegador ou celular com som,
+              múltiplos monitores e segurança reforçada.
             </p>
 
             <div class="cta-row">
@@ -76,7 +77,7 @@
                   <polyline points="7 10 12 15 17 10" />
                   <line x1="12" y1="15" x2="12" y2="3" />
                 </svg>
-                <span id="dl-label">Baixar MacacoLive v1.9.3</span>
+                <span id="dl-label">Baixar MacacoLive v2.0.0</span>
               </a>
 
               <a class="btn btn-secondary" href="./app/">
@@ -94,14 +95,14 @@
                   <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
                   <line x1="12" y1="18" x2="12.01" y2="18" />
                 </svg>
-                Assistir no celular / web
+                Abrir no celular / web
               </a>
             </div>
 
             <div class="hero-pills">
-              <span>Sem limite artificial de bitrate</span>
-              <span>Link com aprovação do dono</span>
-              <span>Android &amp; iPhone no navegador</span>
+              <span>Live sem limite de bitrate</span>
+              <span>MacacoDesk (acesso remoto)</span>
+              <span>Android, iPhone &amp; PC na porta 443</span>
             </div>
 
             <p class="smartscreen-note">
@@ -292,10 +293,19 @@
               </p>
             </article>
             <article class="feat">
-              <h3>Conta salva e atualização em 1 clique</h3>
+              <h3>MacacoDesk: acesso remoto ao seu PC</h3>
               <p>
-                Marque <strong>Manter conectado</strong> para abrir já logado nos seus
-                servidores e atualize o app no Windows sem perder sua conta nem salas.
+                Deixe seu PC de casa na bandeja com PIN protegido por DPAPI e
+                PBKDF2, acesse pelo celular ou trabalho na porta 443 com áudio,
+                troca de monitores, Drag &amp; Drop de arquivos e modo Só Ver.
+              </p>
+            </article>
+            <article class="feat">
+              <h3>Atualização blindada com SHA-256</h3>
+              <p>
+                Atualize o executável em 1 clique — até remotamente pelo
+                MacacoDesk — com verificação criptográfica SHA-256, inicialização
+                automática opcional e reconexão inteligente de rede.
               </p>
             </article>
           </div>
@@ -347,7 +357,7 @@
             : null;
           if (!exe) return;
 
-          const ver = data.tag_name || 'v1.8.1';
+          const ver = data.tag_name || 'v2.0.0';
           const kb = Math.round(exe.size / 1024);
           const sizeLabel =
             kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`;
