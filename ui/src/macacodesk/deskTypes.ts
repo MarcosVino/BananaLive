@@ -75,9 +75,12 @@ export interface DeskTurnConfig {
 export interface DeskHostPrefs {
   machineName: string;
   pin: string;
+  hasSavedPin?: boolean;
   audioMode: DeskAudioOption;
   keepAwake: boolean;
   autoHost: boolean;
+  idleTimeoutMin: number; // 0 = off, 15, 30, 60
+  lockOnDisconnect: boolean;
 }
 
 export interface DeskOnlineHost {
@@ -86,8 +89,42 @@ export interface DeskOnlineHost {
   monitors: DeskMonitorInfo[];
   audioMode: DeskAudioOption;
   updatedAt: number;
+  startedAt?: number;
+  appVersion?: string;
+  updateAvailable?: boolean;
+  locked?: boolean;
   busy?: boolean;
 }
+
+export interface DeskAccessLogEntry {
+  id: string;
+  clientId: string;
+  clientName: string;
+  mode: 'account' | 'support';
+  startedAt: number;
+  endedAt?: number;
+  outcome: 'connected' | 'denied-pin' | 'locked-out' | 'rejected';
+}
+
+export interface DeskTrustedDevice {
+  clientId: string;
+  clientName: string;
+  firstSeenAt: number;
+  lastSeenAt: number;
+  revoked?: boolean;
+}
+
+export interface DeskFileProgress {
+  transferId: string;
+  name: string;
+  size: number;
+  sentBytes: number;
+  status: 'sending' | 'done' | 'error';
+  savedPath?: string;
+  error?: string;
+}
+
+export type DeskConnectStage = 'signaling' | 'auth' | 'webrtc' | 'media';
 
 export interface DeskStats {
   fps: number;
@@ -138,7 +175,25 @@ export type DeskReliableMessage =
   | { t: 'cb-data'; text: string }
   | { t: 'cur'; s: string }
   | { t: 'mons'; list: DeskMonitorInfo[]; active: number }
-  | { t: 'state'; paused: boolean; preset?: DeskPresetKey; locked?: boolean };
+  | {
+      t: 'state';
+      paused: boolean;
+      preset?: DeskPresetKey;
+      locked?: boolean;
+      appVersion?: string;
+      updateAvailable?: boolean;
+    }
+  | { t: 'host-update' }
+  | { t: 'host-restart' }
+  | { t: 'host-lock' }
+  | { t: 'keyframe' }
+  | { t: 'ice-restart' }
+  | { t: 'file-ack'; transferId: string; ok: boolean; path?: string; error?: string };
+
+export type DeskFileMessage =
+  | { t: 'f-start'; id: string; name: string; size: number }
+  | { t: 'f-chunk'; id: string; data: string }
+  | { t: 'f-end'; id: string; commit: boolean };
 
 export type DeskSignalPayload =
   | {
@@ -189,4 +244,6 @@ export interface DeskSignalEnvelope {
   sessionId: string;
   payload: DeskSignalPayload;
   ts: number;
+  senderUserId?: string;
+  mac?: string;
 }

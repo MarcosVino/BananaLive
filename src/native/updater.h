@@ -11,26 +11,68 @@
 #endif
 
 #include <windows.h>
+#include <bcrypt.h>
 #include <winhttp.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cwctype>
 #include <fstream>
 #include <string>
 #include <vector>
 
 namespace updater {
 
-inline constexpr const wchar_t* kAppVersion = L"1.9.3";
+inline constexpr const wchar_t* kAppVersion = L"2.0.0";
 inline constexpr const wchar_t* kDefaultUpdateApiUrl =
     L"https://marcosvino.github.io/MacacoLive/version.json";
+inline constexpr const wchar_t* kTrustedReleasePrefix =
+    L"https://github.com/MarcosVino/MacacoLive/releases/download/";
 
 struct UpdateInfo {
     bool available = false;
     std::wstring currentVersion = kAppVersion;
     std::wstring latestVersion;
     std::wstring downloadUrl;
+    std::wstring sha256;
     std::wstring notes;
 };
+
+inline bool IsTrustedDownloadUrl(const std::wstring& url) {
+    return url.rfind(kTrustedReleasePrefix, 0) == 0 &&
+           url.find(L"..") == std::wstring::npos &&
+           url.find(L"MacacoLive.exe") != std::wstring::npos;
+}
+
+inline std::wstring ComputeSha256Hex(const std::vector<uint8_t>& data) {
+    BCRYPT_ALG_HANDLE hAlg = nullptr;
+    BCRYPT_HASH_HANDLE hHash = nullptr;
+    if (BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0) {
+        return L"";
+    }
+    DWORD hashObjSize = 0, cbData = 0, hashLen = 0;
+    std::wstring hex;
+    if (BCryptGetProperty(hAlg, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&hashObjSize), sizeof(DWORD), &cbData, 0) == 0 &&
+        BCryptGetProperty(hAlg, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashLen), sizeof(DWORD), &cbData, 0) == 0 &&
+        hashLen == 32) {
+        std::vector<uint8_t> hashObj(hashObjSize);
+        std::vector<uint8_t> digest(hashLen);
+        if (BCryptCreateHash(hAlg, &hHash, hashObj.data(), hashObjSize, nullptr, 0, 0) == 0) {
+            if (BCryptHashData(hHash, const_cast<PUCHAR>(data.data()), static_cast<ULONG>(data.size()), 0) == 0 &&
+                BCryptFinishHash(hHash, digest.data(), hashLen, 0) == 0) {
+                static const wchar_t kHex[] = L"0123456789abcdef";
+                hex.reserve(64);
+                for (uint8_t b : digest) {
+                    hex.push_back(kHex[(b >> 4) & 0xF]);
+                    hex.push_back(kHex[b & 0xF]);
+                }
+            }
+            BCryptDestroyHash(hHash);
+        }
+    }
+    BCryptCloseAlgorithmProvider(hAlg, 0);
+    return hex;
+}
 
 inline std::wstring Utf8ToWide(const std::string& utf8) {
     if (utf8.empty()) return L"";
@@ -326,27 +368,31 @@ inline bool GetRedirectVersionFallback(std::wstring& outTag, std::wstring& outDo
 
 inline UpdateInfo CheckForUpdates() {
     UpdateInfo info{};
-    auto considerCandidate = [&](const std::wstring& rawVer, const std::wstring& dlUrl, const std::wstring& notes) {
+    auto considerCandidate = [&](const std::wstring& rawVer, const std::wstring& dlUrl, const std::wstring& notes, const std::wstring& sha) {
         std::wstring ver = rawVer;
         if (!ver.empty() && (ver[0] == L'v' || ver[0] == L'V')) {
             ver.erase(0, 1);
         }
-        if (ver.empty() || dlUrl.empty()) return;
+        if (ver.empty() || !IsTrustedDownloadUrl(dlUrl)) return;
         if (info.latestVersion.empty() || IsNewerVersion(ver, info.latestVersion)) {
             info.latestVersion = ver;
             info.downloadUrl = dlUrl;
+            info.sha256 = sha;
             if (!notes.empty()) info.notes = notes;
+        } else if (ver == info.latestVersion) {
+            if (!notes.empty()) info.notes = notes;
+            if (!sha.empty()) info.sha256 = sha;
         }
     };
 
     // 1) Check live GitHub /releases/latest HTTP Location header (zero API rate limit, never stale)
     std::wstring tag, dlUrl;
     if (GetRedirectVersionFallback(tag, dlUrl)) {
-        considerCandidate(tag, dlUrl, L"");
+        considerCandidate(tag, dlUrl, L"", L"");
     }
 
-    // 2) Also check version.json (or override URL) for release notes or newer manifest
-    std::wstring apiUrl = ResolveUpdateUrl();
+    // 2) Also check official version.json for release notes and SHA-256 checksum
+    std::wstring apiUrl = kDefaultUpdateApiUrl;
     std::vector<uint8_t> raw;
     if (!apiUrl.empty() && HttpGetBytes(apiUrl, raw, 512 * 1024)) {
         std::string json(reinterpret_cast<const char*>(raw.data()), raw.size());
@@ -355,12 +401,13 @@ inline UpdateInfo CheckForUpdates() {
             verUtf8 = ExtractJsonFieldUtf8(json, "tag_name");
         }
         std::string dlUtf8 = FindExeDownloadUrl(json);
+        std::string shaUtf8 = ExtractJsonFieldUtf8(json, "sha256");
         std::string notesUtf8 = ExtractJsonFieldUtf8(json, "notes");
         if (notesUtf8.empty()) {
             notesUtf8 = ExtractJsonFieldUtf8(json, "name");
         }
         if (!verUtf8.empty() && !dlUtf8.empty()) {
-            considerCandidate(Utf8ToWide(verUtf8), Utf8ToWide(dlUtf8), Utf8ToWide(notesUtf8));
+            considerCandidate(Utf8ToWide(verUtf8), Utf8ToWide(dlUtf8), Utf8ToWide(notesUtf8), Utf8ToWide(shaUtf8));
         }
     }
 
@@ -370,14 +417,32 @@ inline UpdateInfo CheckForUpdates() {
     return info;
 }
 
-inline bool DownloadAndApplyUpdate(const std::wstring& downloadUrl, std::wstring& outError) {
-    if (downloadUrl.rfind(L"https://", 0) != 0) {
-        outError = L"URL de atualização inválida.";
+inline bool RestartSelf(bool startInTray) {
+    std::wstring exePath = GetExePath();
+    if (exePath.empty()) return false;
+    std::wstring cmdLine = L"\"" + exePath + L"\"";
+    if (startInTray) cmdLine += L" --tray";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(exePath.c_str(), cmdLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        return true;
+    }
+    return false;
+}
+
+inline bool DownloadAndApplyOfficialUpdate(bool startInTray, std::wstring& outError) {
+    // Always resolve URL and SHA-256 strictly from trusted GitHub/manifest sources — never trust arbitrary JS URLs!
+    UpdateInfo info = CheckForUpdates();
+    if (!IsTrustedDownloadUrl(info.downloadUrl)) {
+        outError = L"Nenhuma atualização oficial verificada encontrada.";
         return false;
     }
 
     std::vector<uint8_t> bin;
-    if (!HttpGetBytes(downloadUrl, bin, 25 * 1024 * 1024)) {
+    if (!HttpGetBytes(info.downloadUrl, bin, 25 * 1024 * 1024)) {
         outError = L"Falha ao baixar a nova versão. Tente novamente.";
         return false;
     }
@@ -386,6 +451,19 @@ inline bool DownloadAndApplyUpdate(const std::wstring& downloadUrl, std::wstring
     if (bin.size() < 100 * 1024 || bin[0] != 'M' || bin[1] != 'Z') {
         outError = L"Arquivo baixado não é um executável válido.";
         return false;
+    }
+
+    // Verify SHA-256 checksum when published in official version.json
+    if (info.sha256.size() == 64) {
+        std::wstring actualSha = ComputeSha256Hex(bin);
+        std::wstring expectedSha = info.sha256;
+        std::transform(expectedSha.begin(), expectedSha.end(), expectedSha.begin(), [](wchar_t c) {
+            return static_cast<wchar_t>(std::towlower(c));
+        });
+        if (actualSha.empty() || actualSha != expectedSha) {
+            outError = L"Falha na verificação de integridade SHA-256 do executável.";
+            return false;
+        }
     }
 
     std::wstring exePath = GetExePath();
@@ -423,18 +501,16 @@ inline bool DownloadAndApplyUpdate(const std::wstring& downloadUrl, std::wstring
         return false;
     }
 
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    std::wstring cmdLine = L"\"" + exePath + L"\"";
-    if (CreateProcessW(exePath.c_str(), cmdLine.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
+    if (RestartSelf(startInTray)) {
         return true;
     }
 
     outError = L"Atualizado com sucesso, mas falhou ao reabrir. Abra o MacacoLive novamente.";
     return false;
+}
+
+inline bool DownloadAndApplyUpdate(const std::wstring& /*ignoredJsUrl*/, std::wstring& outError) {
+    return DownloadAndApplyOfficialUpdate(false, outError);
 }
 
 } // namespace updater

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { RealtimeChannel, User } from '@supabase/supabase-js';
 import {
   Bell,
@@ -45,9 +45,15 @@ import {
 import { BananaIcon, BananaOverlay } from './components/BananaOverlay';
 import { RoomChat } from './components/RoomChat';
 import { ServerLobby } from './components/ServerLobby';
-import { ShareModal } from './components/ShareModal';
-import { MacacoDeskView } from './macacodesk/MacacoDeskView';
+import { translateAuthError } from './authErrors';
 import { shouldAutoStartDeskHost } from './macacodesk/deskSignaling';
+
+const ShareModal = lazy(() =>
+  import('./components/ShareModal').then((m) => ({ default: m.ShareModal }))
+);
+const MacacoDeskView = lazy(() =>
+  import('./macacodesk/MacacoDeskView').then((m) => ({ default: m.MacacoDeskView }))
+);
 import {
   buildQuickRoomUrl,
   buildServerInviteUrl,
@@ -106,7 +112,7 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '1.9.3';
+const APP_VERSION = '2.0.0';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/MacacoLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 
@@ -145,27 +151,6 @@ function storePendingLink(link: ParsedMacacoLink | null) {
       sessionStorage.removeItem(PENDING_LINK_KEY);
     }
   } catch {}
-}
-
-function translateAuthError(raw?: string): string {
-  const msg = String(raw || '').trim();
-  const low = msg.toLowerCase();
-  if (low.includes('invalid login credentials')) {
-    return 'E-mail ou senha incorretos.';
-  }
-  if (low.includes('email not confirmed')) {
-    return 'Confirme seu e-mail antes de entrar.';
-  }
-  if (low.includes('user already registered')) {
-    return 'Esse e-mail já está cadastrado.';
-  }
-  if (low.includes('password should be at least')) {
-    return 'A senha precisa ter pelo menos 6 caracteres.';
-  }
-  if (low.includes('rate limit')) {
-    return 'Muitas tentativas seguidas. Aguarde um instante e tente de novo.';
-  }
-  return msg || 'Não foi possível autenticar.';
 }
 
 interface FloatingReaction {
@@ -1457,11 +1442,36 @@ export function App() {
   if (!inRoom) {
     if (deskOpen) {
       return (
-        <MacacoDeskView
-          user={user}
-          nickname={nickname}
-          onBack={() => setDeskOpen(false)}
-        />
+        <Suspense
+          fallback={
+            <div
+              className="lobby view-enter"
+              style={{
+                display: 'grid',
+                placeItems: 'center',
+                minHeight: '100dvh',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  color: 'var(--text-2)',
+                }}
+              >
+                <LoaderCircle size={18} className="spin" />
+                <span>Carregando MacacoDesk…</span>
+              </div>
+            </div>
+          }
+        >
+          <MacacoDeskView
+            user={user}
+            nickname={nickname}
+            onBack={() => setDeskOpen(false)}
+          />
+        </Suspense>
       );
     }
 
@@ -2834,13 +2844,17 @@ export function App() {
         )}
       </div>
 
-      <ShareModal
-        open={shareModalOpen}
-        initialQuality={quality}
-        discordDetected={discordDetected}
-        onClose={() => setShareModalOpen(false)}
-        onStartShare={startShareWithConfig}
-      />
+      {shareModalOpen && (
+        <Suspense fallback={null}>
+          <ShareModal
+            open={shareModalOpen}
+            initialQuality={quality}
+            discordDetected={discordDetected}
+            onClose={() => setShareModalOpen(false)}
+            onStartShare={startShareWithConfig}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

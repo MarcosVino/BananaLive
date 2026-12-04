@@ -612,6 +612,164 @@
   color: #ffb1a3;
 }
 
+.mdesk-hud-btn.active {
+  background: rgba(245, 200, 66, 0.18);
+  border-color: rgba(245, 200, 66, 0.55);
+  color: var(--banana);
+}
+
+.mdesk-hud-btn.accent {
+  background: var(--banana);
+  border-color: transparent;
+  color: var(--on-banana);
+}
+
+.mdesk-priv-ok {
+  color: var(--leaf) !important;
+  font-weight: 600;
+}
+
+.mdesk-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mdesk-log-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--r-sm);
+  background: rgba(26, 21, 16, 0.72);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.mdesk-log-item.compact {
+  padding: 5px 8px;
+  background: rgba(16, 13, 10, 0.5);
+}
+
+.mdesk-steps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.mdesk-step-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  background: rgba(24, 19, 14, 0.7);
+  color: var(--text-3);
+}
+
+.mdesk-step-pill.active {
+  border-color: rgba(245, 200, 66, 0.55);
+  color: var(--banana);
+  background: rgba(245, 200, 66, 0.12);
+}
+
+.mdesk-step-pill.done {
+  border-color: rgba(141, 191, 106, 0.45);
+  color: #c2ee9f;
+  background: rgba(141, 191, 106, 0.14);
+}
+
+.mdesk-status-banner {
+  position: absolute;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 36;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(20, 16, 12, 0.88);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(245, 200, 66, 0.48);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  max-width: calc(100% - 24px);
+}
+
+.mdesk-drop-overlay {
+  position: absolute;
+  inset: 14px;
+  z-index: 46;
+  border-radius: 16px;
+  background: rgba(18, 14, 10, 0.84);
+  backdrop-filter: blur(12px);
+  border: 2px dashed var(--banana);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  text-align: center;
+}
+
+.mdesk-drop-overlay strong {
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--banana);
+}
+
+.mdesk-drop-overlay span {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.mdesk-file-progress {
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  z-index: 45;
+  width: min(290px, calc(100% - 40px));
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: rgba(20, 16, 12, 0.9);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(245, 200, 66, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mdesk-file-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.mdesk-file-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.mdesk-file-bar-fill {
+  height: 100%;
+  background: var(--banana);
+  transition: width 100ms linear;
+}
+
 .mdesk-hud-icon {
   width: 30px;
   height: 30px;

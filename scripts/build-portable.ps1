@@ -33,7 +33,7 @@ if errorlevel 1 exit /b 1
 cl.exe /nologo /std:c++20 /O1 /Os /MT /EHsc /utf-8 /DNDEBUG ^
   /I"$wvInc" ^
   main.cpp app.res "$wvLib" ^
-  user32.lib gdi32.lib gdiplus.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib dwmapi.lib mmdevapi.lib avrt.lib d3d11.lib dxgi.lib version.lib winhttp.lib ^
+  user32.lib gdi32.lib gdiplus.lib shell32.lib shlwapi.lib ole32.lib oleaut32.lib advapi32.lib dwmapi.lib mmdevapi.lib avrt.lib d3d11.lib dxgi.lib version.lib winhttp.lib bcrypt.lib crypt32.lib ^
   /link /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /OUT:"$outExe"
 if errorlevel 1 exit /b 1
 del /q main.obj app.res 2>nul
@@ -48,12 +48,26 @@ if ($LASTEXITCODE -ne 0) {
 
 $sizeKB = [math]::Round((Get-Item $outExe).Length / 1KB, 0)
 $sizeMB = [math]::Round((Get-Item $outExe).Length / 1MB, 2)
+$exeSha256 = (Get-FileHash -Path $outExe -Algorithm SHA256).Hash.ToLowerInvariant()
 
 $outZip = Join-Path $distDir "MacacoLive.zip"
 if (Test-Path $outZip) { Remove-Item -Force $outZip }
 Compress-Archive -Path $outExe -DestinationPath $outZip -Force
 $zipKB = [math]::Round((Get-Item $outZip).Length / 1KB, 0)
 
+# Auto-sync sha256 & size into site/version.json when present
+$verJsonPath = Join-Path $root "site\version.json"
+if (Test-Path $verJsonPath) {
+  try {
+    $vj = Get-Content $verJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $vj | Add-Member -NotePropertyName "sha256" -NotePropertyValue $exeSha256 -Force
+    $vj.size = "~$sizeMB MB"
+    $utf8NoBom = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($verJsonPath, ($vj | ConvertTo-Json -Depth 4), $utf8NoBom)
+  } catch {}
+}
+
 Write-Host ""
 Write-Host "MacacoLive pronto em arquivo unico: $outExe ($sizeMB MB / $sizeKB KB)" -ForegroundColor Green
+Write-Host "SHA-256: $exeSha256" -ForegroundColor Yellow
 Write-Host "Versao ZIP (caso o Discord bloqueie extensao .exe): $outZip ($zipKB KB)" -ForegroundColor Green

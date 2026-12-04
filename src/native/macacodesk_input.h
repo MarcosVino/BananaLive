@@ -11,6 +11,8 @@
 #endif
 
 #include <windows.h>
+#include <shlobj.h>
+#include <wincrypt.h>
 
 #include "dxgi_capture.h"
 
@@ -18,6 +20,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cwctype>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -524,7 +528,275 @@ public:
         return L"Meu PC";
     }
 
+    // ---------------- DPAPI Secret Storage (Bound to Current Windows User) ----------------
+    bool SaveDpapiSecret(const std::wstring& keyName, const std::wstring& plainValue) const {
+        std::wstring path = GetSecretFilePath(keyName);
+        if (path.empty()) return false;
+        if (plainValue.empty()) {
+            DeleteFileW(path.c_str());
+            return true;
+        }
+
+        int utf8Len = WideCharToMultiByte(CP_UTF8, 0, plainValue.data(), static_cast<int>(plainValue.size()), nullptr, 0, nullptr, nullptr);
+        if (utf8Len <= 0) return false;
+        std::string utf8(static_cast<size_t>(utf8Len), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, plainValue.data(), static_cast<int>(plainValue.size()), utf8.data(), utf8Len, nullptr, nullptr);
+
+        DATA_BLOB inBlob{};
+        inBlob.pbData = reinterpret_cast<BYTE*>(utf8.data());
+        inBlob.cbData = static_cast<DWORD>(utf8.size());
+
+        DATA_BLOB outBlob{};
+        if (!CryptProtectData(&inBlob, L"MacacoDeskSecret", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
+            return false;
+        }
+
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_HIDDEN, nullptr);
+        bool ok = false;
+        if (h != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            ok = WriteFile(h, outBlob.pbData, outBlob.cbData, &written, nullptr) && written == outBlob.cbData;
+            CloseHandle(h);
+        }
+        LocalFree(outBlob.pbData);
+        return ok;
+    }
+
+    std::wstring LoadDpapiSecret(const std::wstring& keyName) const {
+        std::wstring path = GetSecretFilePath(keyName);
+        if (path.empty()) return L"";
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return L"";
+
+        DWORD fileSize = GetFileSize(h, nullptr);
+        if (fileSize == INVALID_FILE_SIZE || fileSize == 0 || fileSize > 65536) {
+            CloseHandle(h);
+            return L"";
+        }
+        std::vector<BYTE> cipher(fileSize);
+        DWORD readBytes = 0;
+        BOOL readOk = ReadFile(h, cipher.data(), fileSize, &readBytes, nullptr);
+        CloseHandle(h);
+        if (!readOk || readBytes != fileSize) return L"";
+
+        DATA_BLOB inBlob{fileSize, cipher.data()};
+        DATA_BLOB outBlob{};
+        if (!CryptUnprotectData(&inBlob, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &outBlob)) {
+            return L"";
+        }
+
+        std::wstring result;
+        if (outBlob.pbData && outBlob.cbData > 0) {
+            int wLen = MultiByteToWideChar(CP_UTF8, 0, reinterpret_cast<const char*>(outBlob.pbData), static_cast<int>(outBlob.cbData), nullptr, 0);
+            if (wLen > 0) {
+                result.resize(static_cast<size_t>(wLen));
+                MultiByteToWideChar(CP_UTF8, 0, reinterpret_cast<const char*>(outBlob.pbData), static_cast<int>(outBlob.cbData), result.data(), wLen);
+            }
+        }
+        SecureZeroMemory(outBlob.pbData, outBlob.cbData);
+        LocalFree(outBlob.pbData);
+        return result;
+    }
+
+    void DeleteDpapiSecret(const std::wstring& keyName) const {
+        std::wstring path = GetSecretFilePath(keyName);
+        if (!path.empty()) DeleteFileW(path.c_str());
+    }
+
+    // ---------------- Windows Auto-Start (HKCU Run, No Admin Needed) ----------------
+    bool GetAutoStart() const {
+        HKEY hKey = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
+            return false;
+        }
+        DWORD type = 0;
+        DWORD size = 0;
+        LSTATUS st = RegQueryValueExW(hKey, L"MacacoLive", nullptr, &type, nullptr, &size);
+        RegCloseKey(hKey);
+        return st == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ) && size > 2;
+    }
+
+    bool SetAutoStart(bool enable) const {
+        HKEY hKey = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &hKey) != ERROR_SUCCESS) {
+            return false;
+        }
+        bool ok = false;
+        if (enable) {
+            wchar_t exeBuf[MAX_PATH]{};
+            DWORD len = GetModuleFileNameW(nullptr, exeBuf, MAX_PATH);
+            if (len > 0) {
+                std::wstring cmd = L"\"" + std::wstring(exeBuf, len) + L"\" --tray";
+                DWORD bytes = static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t));
+                ok = RegSetValueExW(hKey, L"MacacoLive", 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()), bytes) == ERROR_SUCCESS;
+            }
+        } else {
+            LSTATUS st = RegDeleteValueW(hKey, L"MacacoLive");
+            ok = (st == ERROR_SUCCESS || st == ERROR_FILE_NOT_FOUND);
+        }
+        RegCloseKey(hKey);
+        return ok;
+    }
+
+    bool LockWorkstationNow() const {
+        return LockWorkStation() != FALSE;
+    }
+
+    // ---------------- Safe File Receiver (Downloads\MacacoDesk\) ----------------
+    bool BeginReceiveFile(const std::wstring& transferId, const std::wstring& rawFileName, uint64_t expectedSize, std::wstring& outDisplayPath) {
+        constexpr uint64_t kMaxFileBytes = 250ULL * 1024ULL * 1024ULL;
+        if (transferId.empty() || expectedSize > kMaxFileBytes) return false;
+
+        std::wstring dir = GetDownloadsMacacoDeskDir();
+        if (dir.empty()) return false;
+        std::wstring cleanName = SanitizeFileName(rawFileName);
+        if (cleanName.empty()) cleanName = L"arquivo_recebido.bin";
+
+        std::wstring targetPath = MakeUniqueFilePath(dir, cleanName);
+        std::wstring partPath = targetPath + L".part";
+
+        HANDLE h = CreateFileW(partPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return false;
+
+        std::lock_guard<std::mutex> lock(m_fileMutex);
+        auto it = m_activeFiles.find(transferId);
+        if (it != m_activeFiles.end()) {
+            if (it->second.handle != INVALID_HANDLE_VALUE) CloseHandle(it->second.handle);
+            DeleteFileW(it->second.partPath.c_str());
+            m_activeFiles.erase(it);
+        }
+
+        m_activeFiles[transferId] = ActiveFileTransfer{h, partPath, targetPath, 0, kMaxFileBytes};
+        outDisplayPath = targetPath;
+        return true;
+    }
+
+    bool WriteReceiveFileChunk(const std::wstring& transferId, const std::wstring& base64Data) {
+        if (transferId.empty() || base64Data.empty()) return false;
+        DWORD binLen = 0;
+        if (!CryptStringToBinaryW(base64Data.c_str(), static_cast<DWORD>(base64Data.size()), CRYPT_STRING_BASE64, nullptr, &binLen, nullptr, nullptr)) {
+            return false;
+        }
+        if (binLen == 0) return true;
+        std::vector<BYTE> bytes(binLen);
+        if (!CryptStringToBinaryW(base64Data.c_str(), static_cast<DWORD>(base64Data.size()), CRYPT_STRING_BASE64, bytes.data(), &binLen, nullptr, nullptr)) {
+            return false;
+        }
+
+        std::lock_guard<std::mutex> lock(m_fileMutex);
+        auto it = m_activeFiles.find(transferId);
+        if (it == m_activeFiles.end() || it->second.handle == INVALID_HANDLE_VALUE) return false;
+        if (it->second.writtenBytes + binLen > it->second.maxBytes) return false;
+
+        DWORD written = 0;
+        if (!WriteFile(it->second.handle, bytes.data(), binLen, &written, nullptr) || written != binLen) {
+            return false;
+        }
+        it->second.writtenBytes += written;
+        return true;
+    }
+
+    bool FinishReceiveFile(const std::wstring& transferId, bool commit, std::wstring& outFinalPath) {
+        ActiveFileTransfer tx{};
+        {
+            std::lock_guard<std::mutex> lock(m_fileMutex);
+            auto it = m_activeFiles.find(transferId);
+            if (it == m_activeFiles.end()) return false;
+            tx = it->second;
+            m_activeFiles.erase(it);
+        }
+        if (tx.handle != INVALID_HANDLE_VALUE) {
+            CloseHandle(tx.handle);
+        }
+        if (!commit) {
+            DeleteFileW(tx.partPath.c_str());
+            return true;
+        }
+        if (!MoveFileExW(tx.partPath.c_str(), tx.finalPath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DeleteFileW(tx.partPath.c_str());
+            return false;
+        }
+        outFinalPath = tx.finalPath;
+        return true;
+    }
+
 private:
+    struct ActiveFileTransfer {
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        std::wstring partPath;
+        std::wstring finalPath;
+        uint64_t writtenBytes = 0;
+        uint64_t maxBytes = 0;
+    };
+
+    static std::wstring SanitizeKeyName(const std::wstring& raw) {
+        std::wstring out;
+        for (wchar_t c : raw) {
+            if (std::iswalnum(c) || c == L'_' || c == L'-') out.push_back(c);
+            if (out.size() >= 48) break;
+        }
+        return out;
+    }
+
+    static std::wstring GetSecretFilePath(const std::wstring& rawKey) {
+        std::wstring key = SanitizeKeyName(rawKey);
+        if (key.empty()) return L"";
+        PWSTR localAppData = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localAppData)) || !localAppData) {
+            return L"";
+        }
+        std::wstring dir = std::wstring(localAppData) + L"\\MacacoLive";
+        CoTaskMemFree(localAppData);
+        CreateDirectoryW(dir.c_str(), nullptr);
+        dir += L"\\secrets";
+        CreateDirectoryW(dir.c_str(), nullptr);
+        return dir + L"\\" + key + L".dpapi";
+    }
+
+    static std::wstring GetDownloadsMacacoDeskDir() {
+        PWSTR dlDir = nullptr;
+        if (FAILED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &dlDir)) || !dlDir) {
+            return L"";
+        }
+        std::wstring dir = std::wstring(dlDir) + L"\\MacacoDesk";
+        CoTaskMemFree(dlDir);
+        CreateDirectoryW(dir.c_str(), nullptr);
+        return dir;
+    }
+
+    static std::wstring SanitizeFileName(const std::wstring& raw) {
+        // Strip any directory prefix
+        size_t sep = raw.find_last_of(L"\\/");
+        std::wstring base = (sep == std::wstring::npos) ? raw : raw.substr(sep + 1);
+        std::wstring out;
+        out.reserve(base.size());
+        for (wchar_t c : base) {
+            if (c < 0x20 || c == L'<' || c == L'>' || c == L':' || c == L'"' ||
+                c == L'/' || c == L'\\' || c == L'|' || c == L'?' || c == L'*') {
+                out.push_back(L'_');
+            } else {
+                out.push_back(c);
+            }
+            if (out.size() >= 140) break;
+        }
+        while (!out.empty() && (out.front() == L'.' || out.front() == L' ')) out.erase(out.begin());
+        while (!out.empty() && (out.back() == L'.' || out.back() == L' ')) out.pop_back();
+        return out;
+    }
+
+    static std::wstring MakeUniqueFilePath(const std::wstring& dir, const std::wstring& name) {
+        std::wstring full = dir + L"\\" + name;
+        if (GetFileAttributesW(full.c_str()) == INVALID_FILE_ATTRIBUTES) return full;
+        size_t dot = name.rfind(L'.');
+        std::wstring stem = (dot == std::wstring::npos) ? name : name.substr(0, dot);
+        std::wstring ext = (dot == std::wstring::npos) ? L"" : name.substr(dot);
+        for (int i = 1; i < 1000; ++i) {
+            std::wstring cand = dir + L"\\" + stem + L" (" + std::to_wstring(i) + L")" + ext;
+            if (GetFileAttributesW(cand.c_str()) == INVALID_FILE_ATTRIBUTES) return cand;
+        }
+        return dir + L"\\" + stem + L"_" + std::to_wstring(GetTickCount64()) + ext;
+    }
+
     static bool OpenClipboardWithRetry() {
         for (int i = 0; i < 4; ++i) {
             if (OpenClipboard(nullptr)) return true;
@@ -534,9 +806,11 @@ private:
     }
 
     std::mutex m_mutex;
+    std::mutex m_fileMutex;
     std::vector<MonitorItem> m_monitors;
     std::unordered_set<uint32_t> m_pressedKeys;
     std::unordered_set<int> m_pressedButtons;
+    std::unordered_map<std::wstring, ActiveFileTransfer> m_activeFiles;
 };
 
 } // namespace macacodesk

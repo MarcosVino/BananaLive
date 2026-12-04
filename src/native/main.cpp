@@ -219,8 +219,9 @@ inline bool ExtractBool(const std::wstring& json, const std::wstring& key, bool 
 
 class MacacoAppWindow {
 public:
-    bool Create(HINSTANCE hInst, int nCmdShow) {
+    bool Create(HINSTANCE hInst, int nCmdShow, bool startInTray = false) {
         m_hInst = hInst;
+        m_startInTray = startInTray;
         HICON appIcon = LoadIconW(hInst, MAKEINTRESOURCEW(101));
 
         WNDCLASSEXW wc{};
@@ -486,10 +487,73 @@ private:
                 .Get(),
             nullptr);
 
+        // S6: Lock navigation strictly to our embedded app origin; open external https links in system browser
+        m_webview->add_NavigationStarting(
+            Callback<ICoreWebView2NavigationStartingEventHandler>(
+                [](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) -> HRESULT {
+                    LPWSTR uriRaw = nullptr;
+                    if (SUCCEEDED(args->get_Uri(&uriRaw)) && uriRaw) {
+                        std::wstring uri(uriRaw);
+                        CoTaskMemFree(uriRaw);
+                        bool allowed =
+                            uri.rfind(L"https://app.macacolive/", 0) == 0 ||
+                            uri == L"https://app.macacolive" ||
+                            uri == L"about:blank";
+                        if (!allowed) {
+                            args->put_Cancel(TRUE);
+                            if (uri.rfind(L"https://", 0) == 0 || uri.rfind(L"http://", 0) == 0) {
+                                ShellExecuteW(nullptr, L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                            }
+                        }
+                    }
+                    return S_OK;
+                })
+                .Get(),
+            nullptr);
+
+        m_webview->add_NewWindowRequested(
+            Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+                [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) -> HRESULT {
+                    args->put_Handled(TRUE);
+                    LPWSTR uriRaw = nullptr;
+                    if (SUCCEEDED(args->get_Uri(&uriRaw)) && uriRaw) {
+                        std::wstring uri(uriRaw);
+                        CoTaskMemFree(uriRaw);
+                        if (uri.rfind(L"https://", 0) == 0 || uri.rfind(L"http://", 0) == 0) {
+                            ShellExecuteW(nullptr, L"open", uri.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                        }
+                    }
+                    return S_OK;
+                })
+                .Get(),
+            nullptr);
+
+        // R5: Crash watchdog — automatically reload embedded app if WebView2 renderer ever crashes
+        m_webview->add_ProcessFailed(
+            Callback<ICoreWebView2ProcessFailedEventHandler>(
+                [this](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) -> HRESULT {
+                    COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                    if (SUCCEEDED(args->get_ProcessFailedKind(&kind))) {
+                        if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED ||
+                            kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE) {
+                            if (m_webview) {
+                                m_webview->Navigate(L"https://app.macacolive/index.html");
+                            }
+                        }
+                    }
+                    return S_OK;
+                })
+                .Get(),
+            nullptr);
+
         m_webview->add_NavigationCompleted(
             Callback<ICoreWebView2NavigationCompletedEventHandler>(
                 [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) -> HRESULT {
                     PostAllSharedBuffers();
+                    if (m_startInTray && !m_initialTrayApplied) {
+                        m_initialTrayApplied = true;
+                        MinimizeToTray();
+                    }
                     return S_OK;
                 })
                 .Get(),
@@ -497,7 +561,18 @@ private:
 
         m_webview->add_WebMessageReceived(
             Callback<ICoreWebView2WebMessageReceivedEventHandler>(
-                [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                [this](ICoreWebView2* sender, ICoreWebView2WebMessageReceivedEventArgs* args) -> HRESULT {
+                    // S6: Strictly verify sender origin before dispatching ANY native command!
+                    LPWSTR srcRaw = nullptr;
+                    if (!sender || FAILED(sender->get_Source(&srcRaw)) || !srcRaw) {
+                        return S_OK;
+                    }
+                    std::wstring src(srcRaw);
+                    CoTaskMemFree(srcRaw);
+                    if (src.rfind(L"https://app.macacolive/", 0) != 0 && src != L"https://app.macacolive") {
+                        return S_OK;
+                    }
+
                     LPWSTR raw = nullptr;
                     if (SUCCEEDED(args->TryGetWebMessageAsString(&raw)) && raw) {
                         std::wstring msg(raw);
@@ -690,10 +765,11 @@ private:
         }
 
         if (cmd == L"installUpdate") {
-            std::wstring url = json_mini::ExtractString(json, L"url");
-            std::thread([this, reqId, url]() {
+            // S5: Always fetch official manifest & SHA-256 directly from C++ (never trust arbitrary JS URL)
+            bool startInTray = m_trayActive;
+            std::thread([this, reqId, startInTray]() {
                 std::wstring err;
-                bool ok = updater::DownloadAndApplyUpdate(url, err);
+                bool ok = updater::DownloadAndApplyOfficialUpdate(startInTray, err);
                 if (ok) {
                     std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
                                        L"\",\"data\":{\"restarting\":true}}";
@@ -883,6 +959,111 @@ private:
             return;
         }
 
+        if (cmd == L"deskSaveSecret") {
+            std::wstring key = json_mini::ExtractString(json, L"key");
+            std::wstring val = json_mini::ExtractString(json, L"value");
+            bool ok = m_deskInput.SaveDpapiSecret(key, val);
+            ReplySuccess(reqId, std::wstring(L"{\"ok\":") + (ok ? L"true" : L"false") + L"}");
+            return;
+        }
+
+        if (cmd == L"deskLoadSecret") {
+            std::wstring key = json_mini::ExtractString(json, L"key");
+            std::wstring val = m_deskInput.LoadDpapiSecret(key);
+            ReplySuccess(reqId, L"{\"value\":\"" + json_mini::JsonEscape(val) + L"\"}");
+            return;
+        }
+
+        if (cmd == L"deskDeleteSecret") {
+            std::wstring key = json_mini::ExtractString(json, L"key");
+            m_deskInput.DeleteDpapiSecret(key);
+            ReplySuccess(reqId, L"{\"ok\":true}");
+            return;
+        }
+
+        if (cmd == L"deskGetAutoStart") {
+            bool enabled = m_deskInput.GetAutoStart();
+            ReplySuccess(reqId, std::wstring(L"{\"enabled\":") + (enabled ? L"true" : L"false") + L"}");
+            return;
+        }
+
+        if (cmd == L"deskSetAutoStart") {
+            bool enable = json_mini::ExtractBool(json, L"enable", false);
+            bool ok = m_deskInput.SetAutoStart(enable);
+            ReplySuccess(reqId, std::wstring(L"{\"ok\":") + (ok ? L"true" : L"false") +
+                                L",\"enabled\":" + (m_deskInput.GetAutoStart() ? L"true" : L"false") + L"}");
+            return;
+        }
+
+        if (cmd == L"deskLockWorkstation") {
+            bool ok = m_deskInput.LockWorkstationNow();
+            ReplySuccess(reqId, std::wstring(L"{\"ok\":") + (ok ? L"true" : L"false") + L"}");
+            return;
+        }
+
+        if (cmd == L"deskNotify") {
+            std::wstring title = json_mini::ExtractString(json, L"title");
+            std::wstring body = json_mini::ExtractString(json, L"body");
+            std::wstring tip = json_mini::ExtractString(json, L"tooltip");
+            bool warning = json_mini::ExtractBool(json, L"warning", false);
+            ShowTrayNotification(title, body, tip, warning);
+            ReplySuccess(reqId, L"{\"ok\":true}");
+            return;
+        }
+
+        if (cmd == L"deskRestartApp") {
+            bool inTray = m_trayActive;
+            bool ok = updater::RestartSelf(inTray);
+            ReplySuccess(reqId, std::wstring(L"{\"restarting\":") + (ok ? L"true" : L"false") + L"}");
+            if (ok && m_hwnd) {
+                std::thread([hwnd = m_hwnd]() {
+                    Sleep(250);
+                    PostMessageW(hwnd, WM_APP_CLOSE_NOW, 0, 0);
+                }).detach();
+            }
+            return;
+        }
+
+        if (cmd == L"deskFileStart") {
+            std::wstring tid = json_mini::ExtractString(json, L"transferId");
+            std::wstring name = json_mini::ExtractString(json, L"name");
+            double sizeD = json_mini::ExtractDouble(json, L"size", 0.0);
+            uint64_t sz = sizeD > 0 ? static_cast<uint64_t>(sizeD) : 0ULL;
+            std::wstring outPath;
+            bool ok = m_deskInput.BeginReceiveFile(tid, name, sz, outPath);
+            if (ok) {
+                ReplySuccess(reqId, L"{\"ok\":true,\"path\":\"" + json_mini::JsonEscape(outPath) + L"\"}");
+            } else {
+                ReplyError(reqId, L"Não foi possível preparar recebimento do arquivo (limite 250 MB).");
+            }
+            return;
+        }
+
+        if (cmd == L"deskFileChunk") {
+            std::wstring tid = json_mini::ExtractString(json, L"transferId");
+            std::wstring b64 = json_mini::ExtractString(json, L"data");
+            bool ok = m_deskInput.WriteReceiveFileChunk(tid, b64);
+            if (ok) {
+                ReplySuccess(reqId, L"{\"ok\":true}");
+            } else {
+                ReplyError(reqId, L"Erro ao gravar bloco do arquivo.");
+            }
+            return;
+        }
+
+        if (cmd == L"deskFileFinish") {
+            std::wstring tid = json_mini::ExtractString(json, L"transferId");
+            bool commit = json_mini::ExtractBool(json, L"commit", true);
+            std::wstring finalPath;
+            bool ok = m_deskInput.FinishReceiveFile(tid, commit, finalPath);
+            if (ok) {
+                ReplySuccess(reqId, L"{\"ok\":true,\"path\":\"" + json_mini::JsonEscape(finalPath) + L"\"}");
+            } else {
+                ReplyError(reqId, L"Erro ao finalizar arquivo recebido.");
+            }
+            return;
+        }
+
         ReplyError(reqId, L"Comando desconhecido");
     }
 
@@ -971,17 +1152,20 @@ private:
         GetWindowRect(m_hwnd, &m_preTrayRect);
         m_preTrayExStyle = static_cast<DWORD>(GetWindowLongPtrW(m_hwnd, GWL_EXSTYLE));
 
-        NOTIFYICONDATAW nid{};
-        nid.cbSize = sizeof(nid);
-        nid.hWnd = m_hwnd;
-        nid.uID = 1;
-        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-        nid.uCallbackMessage = WM_APP_TRAY_ICON;
-        nid.hIcon = LoadIconW(m_hInst, MAKEINTRESOURCEW(101));
-        wcsncpy_s(nid.szTip, L"MacacoLive / MacacoDesk (Ativo em segundo plano)", _TRUNCATE);
-        if (Shell_NotifyIconW(NIM_ADD, &nid)) {
-            m_trayActive = true;
+        if (!m_trayIconVisible) {
+            NOTIFYICONDATAW nid{};
+            nid.cbSize = sizeof(nid);
+            nid.hWnd = m_hwnd;
+            nid.uID = 1;
+            nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+            nid.uCallbackMessage = WM_APP_TRAY_ICON;
+            nid.hIcon = LoadIconW(m_hInst, MAKEINTRESOURCEW(101));
+            wcsncpy_s(nid.szTip, L"MacacoLive / MacacoDesk (Ativo em segundo plano)", _TRUNCATE);
+            if (Shell_NotifyIconW(NIM_ADD, &nid)) {
+                m_trayIconVisible = true;
+            }
         }
+        m_trayActive = true;
 
         // Park off-screen as a WS_EX_TOOLWINDOW instead of SW_HIDE!
         // Result: invisible on screen, removed from Taskbar & Alt-Tab, while WebView2 stays 100% VISIBLE & UNSUSPENDED
@@ -1036,13 +1220,39 @@ private:
     }
 
     void RemoveTrayIcon() {
-        if (!m_trayActive || !m_hwnd) return;
+        m_trayActive = false;
+        if (!m_trayIconVisible || !m_hwnd) return;
         NOTIFYICONDATAW nid{};
         nid.cbSize = sizeof(nid);
         nid.hWnd = m_hwnd;
         nid.uID = 1;
         Shell_NotifyIconW(NIM_DELETE, &nid);
-        m_trayActive = false;
+        m_trayIconVisible = false;
+    }
+
+    void ShowTrayNotification(const std::wstring& title, const std::wstring& body, const std::wstring& tooltip, bool warning) {
+        if (!m_hwnd) return;
+        NOTIFYICONDATAW nid{};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = m_hwnd;
+        nid.uID = 1;
+        nid.uCallbackMessage = WM_APP_TRAY_ICON;
+        nid.hIcon = LoadIconW(m_hInst, MAKEINTRESOURCEW(101));
+
+        if (!m_trayIconVisible) {
+            nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+            wcsncpy_s(nid.szTip, tooltip.empty() ? L"MacacoLive / MacacoDesk" : tooltip.c_str(), _TRUNCATE);
+            if (Shell_NotifyIconW(NIM_ADD, &nid)) {
+                m_trayIconVisible = true;
+            }
+        }
+
+        nid.uFlags = NIF_TIP | NIF_INFO;
+        wcsncpy_s(nid.szTip, tooltip.empty() ? L"MacacoLive / MacacoDesk (Ativo)" : tooltip.c_str(), _TRUNCATE);
+        wcsncpy_s(nid.szInfoTitle, title.empty() ? L"MacacoDesk" : title.c_str(), _TRUNCATE);
+        wcsncpy_s(nid.szInfo, body.c_str(), _TRUNCATE);
+        nid.dwInfoFlags = warning ? NIIF_WARNING : NIIF_INFO;
+        Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
 
     void ShowTrayMenu() {
@@ -1193,17 +1403,22 @@ private:
     bool m_deskSuppressEscape = false;
     bool m_deskHostActive = false;
     bool m_trayActive = false;
+    bool m_trayIconVisible = false;
+    bool m_startInTray = false;
+    bool m_initialTrayApplied = false;
     RECT m_preTrayRect{120, 80, 1400, 860};
     DWORD m_preTrayExStyle = 0;
 };
 
-int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR lpCmdLine, int nCmdShow) {
     updater::CleanupOldBinary();
     perf_boost::DisableEcoQoSAndSetPriority(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+    bool startInTray = lpCmdLine && wcsstr(lpCmdLine, L"--tray") != nullptr;
+
     MacacoAppWindow app;
-    if (!app.Create(hInstance, nCmdShow)) {
+    if (!app.Create(hInstance, nCmdShow, startInTray)) {
         CoUninitialize();
         return 1;
     }

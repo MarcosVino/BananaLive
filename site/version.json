@@ -1,6 +1,7 @@
 {
-  "version": "1.9.3",
-  "size": "~1.4 MB",
-  "url": "https://github.com/MarcosVino/MacacoLive/releases/download/v1.9.3/MacacoLive.exe",
-  "notes": "Impede tela de desligar/bloquear automaticamente durante acesso remoto (ES_DISPLAY_REQUIRED), melhora recuperacao DXGI apos troca de modo/bloqueio e avisa no HUD se o Windows estiver na Lock Screen"
+    "version":  "2.0.0",
+    "size":  "~1.4 MB",
+    "url":  "https://github.com/MarcosVino/MacacoLive/releases/download/v2.0.0/MacacoLive.exe",
+    "notes":  "v2.0.0: Blindagem completa de seguranca (PBKDF2 120k, HMAC de sinalizacao, DPAPI no Windows, updater com SHA-256, CSP/WebView2 lockdown, lockout progressivo), sinalizacao via Supabase 443, reconexao automatica ICE, envio de arquivos Drag \u0026 Drop, qualidade adaptativa, modo So Ver, auto-start com o Windows e controle remoto de update/lock/restart.",
+    "sha256":  "b7f5a1d9b0d486215f58424386eabdae833853cdc2dd08f15a186a05e197ac71"
 }

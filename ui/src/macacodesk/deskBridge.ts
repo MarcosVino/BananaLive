@@ -199,6 +199,110 @@ class DeskBridge {
     await this.callDesk('deskMinimizeToTray', {}, 2500);
   }
 
+  public async saveSecret(key: string, value: string): Promise<boolean> {
+    if (!this.isDesktopApp) return false;
+    try {
+      const res = await this.callDesk<{ ok: boolean }>('deskSaveSecret', { key, value }, 3000);
+      return Boolean(res?.ok);
+    } catch {
+      return false;
+    }
+  }
+
+  public async loadSecret(key: string): Promise<string> {
+    if (!this.isDesktopApp) return '';
+    try {
+      const res = await this.callDesk<{ value: string }>('deskLoadSecret', { key }, 3000);
+      return res?.value || '';
+    } catch {
+      return '';
+    }
+  }
+
+  public async deleteSecret(key: string): Promise<void> {
+    if (!this.isDesktopApp) return;
+    try {
+      await this.callDesk('deskDeleteSecret', { key }, 2000);
+    } catch {}
+  }
+
+  public async getAutoStart(): Promise<boolean> {
+    if (!this.isDesktopApp) return false;
+    try {
+      const res = await this.callDesk<{ enabled: boolean }>('deskGetAutoStart', {}, 2000);
+      return Boolean(res?.enabled);
+    } catch {
+      return false;
+    }
+  }
+
+  public async setAutoStart(enable: boolean): Promise<boolean> {
+    if (!this.isDesktopApp) return false;
+    try {
+      const res = await this.callDesk<{ enabled: boolean }>('deskSetAutoStart', { enable }, 2500);
+      return Boolean(res?.enabled);
+    } catch {
+      return false;
+    }
+  }
+
+  public async lockWorkstation(): Promise<boolean> {
+    if (!this.isDesktopApp) return false;
+    try {
+      const res = await this.callDesk<{ ok: boolean }>('deskLockWorkstation', {}, 2500);
+      return Boolean(res?.ok);
+    } catch {
+      return false;
+    }
+  }
+
+  public async notifyHost(title: string, body: string, tooltip = '', warning = false): Promise<void> {
+    if (!this.isDesktopApp) return;
+    try {
+      await this.callDesk('deskNotify', { title, body, tooltip, warning }, 2500);
+    } catch {}
+  }
+
+  public async restartApp(): Promise<boolean> {
+    if (!this.isDesktopApp) return false;
+    try {
+      const res = await this.callDesk<{ restarting: boolean }>('deskRestartApp', {}, 3000);
+      return Boolean(res?.restarting);
+    } catch {
+      return false;
+    }
+  }
+
+  public async fileStart(transferId: string, name: string, size: number): Promise<string> {
+    const res = await this.callDesk<{ ok: boolean; path: string }>(
+      'deskFileStart',
+      { transferId, name, size },
+      5000
+    );
+    return res.path;
+  }
+
+  public async fileChunk(transferId: string, data: string): Promise<void> {
+    await this.callDesk('deskFileChunk', { transferId, data }, 10000);
+  }
+
+  public async fileFinish(transferId: string, commit: boolean): Promise<string> {
+    const res = await this.callDesk<{ ok: boolean; path: string }>(
+      'deskFileFinish',
+      { transferId, commit },
+      5000
+    );
+    return res.path || '';
+  }
+
+  public checkUpdate() {
+    return nativeBridge.checkUpdate();
+  }
+
+  public installUpdate(url = '') {
+    return nativeBridge.installUpdate(url);
+  }
+
   // Pass-through wrappers to existing public nativeBridge APIs
   public startNativeDxgiVideoTrack(
     monitorIndex: number,

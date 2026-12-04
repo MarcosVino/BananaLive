@@ -1,4 +1,6 @@
 import mqtt, { MqttClient } from 'mqtt';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from './supabaseClient';
 import { SignalEnvelope } from './types';
 
 const PUBLIC_BROKERS = [
@@ -62,6 +64,8 @@ function base64ToBytes(b64: string): Uint8Array {
 export class ServerlessRoomSignaling {
   public readonly selfId: string;
   private clients: MqttClient[] = [];
+  private sbChannel: RealtimeChannel | null = null;
+  private sbConnected = false;
   private cryptoKey: CryptoKey | null = null;
   private topic = '';
   private seenIds = new Set<string>();
@@ -86,7 +90,9 @@ export class ServerlessRoomSignaling {
     this.disconnect();
     const normalizedRoom = roomCode.trim().toLowerCase();
     const roomHash = await sha256Hex(`macacolive-room-v1:${normalizedRoom}`);
-    this.topic = `macacolive/v1/${roomHash.slice(0, 32)}`;
+    const hashPrefix = roomHash.slice(0, 32);
+    this.topic = `macacolive/v1/${hashPrefix}`;
+    const sbTopic = `ml-room:${hashPrefix}`;
     this.cryptoKey = await deriveRoomKey(normalizedRoom, password.trim());
 
     // Local fast-path if testing multiple tabs/windows in same profile
@@ -103,7 +109,9 @@ export class ServerlessRoomSignaling {
       let resolved = false;
 
       const updateCount = () => {
-        const connected = this.clients.filter((c) => c.connected).length;
+        const connected =
+          (this.sbConnected ? 1 : 0) +
+          this.clients.filter((c) => c.connected).length;
         if (this.onBrokerStatusCb) {
           this.onBrokerStatusCb(connected);
         }
@@ -113,6 +121,25 @@ export class ServerlessRoomSignaling {
         }
       };
 
+      // Primary transport: Supabase Realtime Broadcast over port 443 WSS
+      // Survives corporate/mobile firewalls that block MQTT ports (8084/8884/8081).
+      try {
+        const ch = supabase.channel(sbTopic, {
+          config: { broadcast: { self: false, ack: false } },
+        });
+        ch.on('broadcast', { event: 'pkt' }, ({ payload }) => {
+          if (payload && typeof (payload as { w?: unknown }).w === 'string') {
+            void this.handleRawPacket((payload as { w: string }).w);
+          }
+        });
+        ch.subscribe((status) => {
+          this.sbConnected = status === 'SUBSCRIBED';
+          updateCount();
+        });
+        this.sbChannel = ch;
+      } catch {}
+
+      // Fallback & backward-compatible multi-broker MQTT redundancy
       for (const url of PUBLIC_BROKERS) {
         try {
           const client = mqtt.connect(url, {
@@ -132,7 +159,7 @@ export class ServerlessRoomSignaling {
           client.on('close', updateCount);
           client.on('offline', updateCount);
           client.on('error', () => {
-            // Silently ignore single broker failure since we run multi-broker redundancy
+            // Silently ignore single broker failure since we run multi-transport redundancy
           });
 
           client.on('message', (_topic, payload) => {
@@ -187,6 +214,16 @@ export class ServerlessRoomSignaling {
       } catch {}
     }
 
+    if (this.sbChannel && this.sbConnected) {
+      try {
+        void this.sbChannel.send({
+          type: 'broadcast',
+          event: 'pkt',
+          payload: { w: wire },
+        });
+      } catch {}
+    }
+
     for (const client of this.clients) {
       if (client.connected) {
         client.publish(this.topic, wire, { qos: 0 });
@@ -238,6 +275,15 @@ export class ServerlessRoomSignaling {
         this.localBroadcast.close();
       } catch {}
       this.localBroadcast = null;
+    }
+
+    if (this.sbChannel) {
+      const ch = this.sbChannel;
+      this.sbChannel = null;
+      this.sbConnected = false;
+      try {
+        void supabase.removeChannel(ch);
+      } catch {}
     }
 
     for (const c of this.clients) {
