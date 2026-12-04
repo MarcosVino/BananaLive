@@ -2,6 +2,6 @@
     "version":  "2.1.0",
     "size":  "~1.4 MB",
     "url":  "https://github.com/MarcosVino/BananaLive/releases/download/v2.1.0/BananaLive.exe",
-    "notes":  "v2.1.0: Novo nome oficial BananaLive \u0026 BananaDesk, novo endereco curto usebananalive.netlify.app, repositorio MarcosVino/BananaLive e preservacao automatica da sessao e PINs DPAPI ao atualizar.",
-    "sha256":  "b90566f47c80de4c6f71bc93529530c02f4ccebc090c2c3b4460e8e639f53265"
+    "notes":  "v2.1.0: Novo nome oficial BananaLive \u0026 BananaDesk, novo endereco marcosvino.github.io/BananaLive, repositorio MarcosVino/BananaLive e preservacao automatica da sessao e PINs DPAPI ao atualizar.",
+    "sha256":  "d834dff7d713514633205d762b2e9025d956bf30c7ab340c5ed6a0ab0f9d27b1"
 }

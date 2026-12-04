@@ -25,7 +25,7 @@ namespace updater {
 
 inline constexpr const wchar_t* kAppVersion = L"2.1.0";
 inline constexpr const wchar_t* kDefaultUpdateApiUrl =
-    L"https://usebananalive.netlify.app/version.json";
+    L"https://marcosvino.github.io/BananaLive/version.json";
 inline constexpr const wchar_t* kTrustedReleasePrefix =
     L"https://github.com/MarcosVino/BananaLive/releases/download/";
 

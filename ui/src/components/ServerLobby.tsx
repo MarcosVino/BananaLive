@@ -693,7 +693,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                 <div className="input-row">
                   <input
                     className="input"
-                    placeholder="https://usebananalive.netlify.app/app/?..."
+                    placeholder="https://marcosvino.github.io/BananaLive/app/?..."
                     value={quickLinkInput}
                     onChange={(e) => {
                       setQuickLinkInput(e.target.value);
@@ -879,7 +879,7 @@ export const ServerLobby: React.FC<ServerLobbyProps> = ({
                   <span className="field-label">Link direto ou convite</span>
                   <input
                     className="input"
-                    placeholder="https://usebananalive.netlify.app/app/?..."
+                    placeholder="https://marcosvino.github.io/BananaLive/app/?..."
                     value={inviteInput}
                     onChange={(e) => setInviteInput(e.target.value)}
                     autoFocus

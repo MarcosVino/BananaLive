@@ -113,7 +113,7 @@ import {
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
 const APP_VERSION = '2.1.0';
-const CONFIRM_REDIRECT_URL = 'https://usebananalive.netlify.app/confirm.html';
+const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/BananaLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 
 function setGuestModeStorage(enabled: boolean) {
@@ -1861,7 +1861,7 @@ export function App() {
                       <div className="input-row">
                         <input
                           className="input"
-                          placeholder="https://usebananalive.netlify.app/app/?..."
+                          placeholder="https://marcosvino.github.io/BananaLive/app/?..."
                           value={guestLinkInput}
                           onChange={(e) => {
                             setGuestLinkInput(e.target.value);

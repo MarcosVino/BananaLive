@@ -101,10 +101,10 @@ describe('BananaDesk Crypto & Security Hardening', () => {
 });
 
 describe('Direct Invite & Quick Room Links (BananaLive)', () => {
-  it('uses the official usebananalive.netlify.app URL for shareable links', () => {
-    expect(PUBLIC_APP_URL).toBe('https://usebananalive.netlify.app/app/');
+  it('uses the official marcosvino.github.io/BananaLive URL for shareable links', () => {
+    expect(PUBLIC_APP_URL).toBe('https://marcosvino.github.io/BananaLive/app/');
     expect(buildServerInviteUrl('ab12cd34')).toBe(
-      'https://usebananalive.netlify.app/app/?convite=AB12CD34'
+      'https://marcosvino.github.io/BananaLive/app/?convite=AB12CD34'
     );
   });
 

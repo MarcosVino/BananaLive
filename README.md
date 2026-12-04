@@ -1,12 +1,12 @@
 # BananaLive & BananaDesk
 
-Aplicativo Windows portátil em arquivo único (`~1.4 MB`) + Web App em **[usebananalive.netlify.app](https://usebananalive.netlify.app)** para compartilhamento de tela e som estéreo P2P sem eco do Discord, servidores estilo Discord e acesso remoto ao próprio PC (**BananaDesk**).
+Aplicativo Windows portátil em arquivo único (`~1.4 MB`) + Web App em **[marcosvino.github.io/BananaLive](https://marcosvino.github.io/BananaLive/)** para compartilhamento de tela e som estéreo P2P sem eco do Discord, servidores estilo Discord e acesso remoto ao próprio PC (**BananaDesk**).
 
 ---
 
 ## Como Usar
 
-* **Site e Web App (PC e celular):** https://usebananalive.netlify.app (`/app/` para abrir direto o Web App).
+* **Site e Web App (PC e celular):** https://marcosvino.github.io/BananaLive/ (`/app/` para abrir direto o Web App).
 * **Executável portátil Windows:** baixe `BananaLive.exe` em [Releases](https://github.com/MarcosVino/BananaLive/releases/latest) (ou `BananaLive.zip` caso o Discord bloqueie `.exe`).
 
 ---
