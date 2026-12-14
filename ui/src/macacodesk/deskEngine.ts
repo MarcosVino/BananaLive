@@ -36,7 +36,7 @@ import {
   type DeskTurnConfig,
 } from './deskTypes';
 
-export const DESK_APP_VERSION = '2.1.1';
+export const DESK_APP_VERSION = '2.1.2';
 
 function prioritizeH264(transceiver: RTCRtpTransceiver) {
   try {

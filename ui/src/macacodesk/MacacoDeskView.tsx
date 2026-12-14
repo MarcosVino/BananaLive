@@ -1570,10 +1570,14 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                   type="button"
                   className="mdesk-hud-icon"
                   onClick={() => {
+                    const ok = window.confirm(
+                      'Bloquear o Windows (Win+L) do PC remoto?\n\nAtenção: o Windows bloqueia mouse e teclado de apps portáteis na tela de senha — depois de bloquear, você só conseguirá desbloquear fisicamente no PC.'
+                    );
+                    if (!ok) return;
                     clientRef.current?.requestRemoteHostLock();
                     showToast('Tela do PC remoto bloqueada (Win+L).');
                   }}
-                  title="Bloquear Windows do PC remoto (privacidade)"
+                  title="Bloquear Windows do PC remoto (só desbloqueia fisicamente no PC)"
                   aria-label="Bloquear PC remoto"
                 >
                   <Lock size={14} />
@@ -2217,8 +2221,24 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
                     checked={lockOnDisconnect}
                     onChange={(e) => setLockOnDisconnect(e.target.checked)}
                   />
-                  <span>Bloquear Windows (Win+L) ao encerrar sessão remota</span>
+                  <span>
+                    Bloquear Windows (Win+L) ao encerrar sessão remota{' '}
+                    <small style={{ color: lockOnDisconnect ? 'var(--banana)' : 'var(--text-3)' }}>
+                      (só desbloqueia fisicamente no PC)
+                    </small>
+                  </span>
                 </label>
+
+                {lockOnDisconnect && (
+                  <div className="mdesk-security-note" role="note">
+                    <TriangleAlert size={14} style={{ flexShrink: 0, color: 'var(--banana)', marginTop: 1 }} />
+                    <span>
+                      <strong>Atenção:</strong> o Windows bloqueia mouse e teclado de apps portáteis
+                      na tela de senha. Se essa opção ficar marcada, após encerrar a sessão você não
+                      conseguirá desbloquear o PC remotamente até voltar a ele.
+                    </span>
+                  </div>
+                )}
 
                 {securityAlert && (
                   <div className="inline-error" role="alert">

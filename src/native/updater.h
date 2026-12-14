@@ -23,7 +23,7 @@
 
 namespace updater {
 
-inline constexpr const wchar_t* kAppVersion = L"2.1.1";
+inline constexpr const wchar_t* kAppVersion = L"2.1.2";
 inline constexpr const wchar_t* kDefaultUpdateApiUrl =
     L"https://marcosvino.github.io/BananaLive/version.json";
 inline constexpr const wchar_t* kTrustedReleasePrefix =
