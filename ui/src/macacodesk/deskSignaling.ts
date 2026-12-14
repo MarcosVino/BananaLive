@@ -322,6 +322,18 @@ export async function removeDeskChannel(channel: RealtimeChannel | null): Promis
   } catch {}
 }
 
+async function purgeExistingTopicChannels(topic: string): Promise<void> {
+  const fullTopic = `realtime:${topic}`;
+  try {
+    const existing = supabase
+      .getChannels()
+      .filter((c) => c.topic === fullTopic || c.topic === topic);
+    for (const ch of existing) {
+      await removeDeskChannel(ch);
+    }
+  } catch {}
+}
+
 /**
  * Shared single-join bus per account (`desk-account:<userId>`).
  * S1: Attempts Supabase Realtime Private Channel (`private: true` with JWT auth) first;
@@ -338,12 +350,18 @@ export class AccountDeskBus {
   private hostPresence: DeskOnlineHost | null = null;
   private subscribed = false;
   private isPrivate = false;
+  private disposed = false;
   private readyPromise: Promise<void>;
   private refCount = 0;
 
   constructor(userId: string) {
     this.userId = userId;
-    this.readyPromise = this.initChannel();
+    this.readyPromise = this.initChannel().catch((err) => {
+      if (accountBuses.get(this.userId) === this) {
+        accountBuses.delete(this.userId);
+      }
+      throw err;
+    });
   }
 
   private async initChannel(): Promise<void> {
@@ -351,8 +369,11 @@ export class AccountDeskBus {
       await supabase.realtime.setAuth();
     } catch {}
 
+    if (this.disposed) return;
+
     // Try S1 private channel first (requires realtime.messages RLS migration)
     const privateOk = await this.trySubscribe(true, 4500);
+    if (this.disposed) return;
     if (privateOk) {
       this.isPrivate = true;
       for (const fn of this.privacyListeners) fn(true);
@@ -361,6 +382,7 @@ export class AccountDeskBus {
 
     // Graceful fallback if realtime.messages policy hasn't been applied yet
     const stdOk = await this.trySubscribe(false, 8000);
+    if (this.disposed) return;
     this.isPrivate = false;
     for (const fn of this.privacyListeners) fn(false);
     if (!stdOk) {
@@ -368,10 +390,16 @@ export class AccountDeskBus {
     }
   }
 
-  private trySubscribe(usePrivate: boolean, timeoutMs: number): Promise<boolean> {
+  private async trySubscribe(usePrivate: boolean, timeoutMs: number): Promise<boolean> {
+    const topic = `desk-account:${this.userId}`;
+    // Always wait for any previous channel with the same topic to be fully removed
+    // so supabase.channel(topic) never returns an already-subscribed instance.
+    await purgeExistingTopicChannels(topic);
+    if (this.disposed) return false;
+
     return new Promise<boolean>((resolve) => {
       const key = getOrCreateDeskDeviceId();
-      const ch = supabase.channel(`desk-account:${this.userId}`, {
+      const ch = supabase.channel(topic, {
         config: {
           private: usePrivate,
           presence: { key },
@@ -411,15 +439,20 @@ export class AccountDeskBus {
       });
 
       let settled = false;
-      const timer = window.setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          void removeDeskChannel(ch);
-          resolve(false);
-        }
-      }, timeoutMs);
+      const failAndCleanup = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        void removeDeskChannel(ch).finally(() => resolve(false));
+      };
+
+      const timer = window.setTimeout(failAndCleanup, timeoutMs);
 
       ch.subscribe((status) => {
+        if (this.disposed) {
+          failAndCleanup();
+          return;
+        }
         if (status === 'SUBSCRIBED') {
           this.channel = ch;
           this.subscribed = true;
@@ -435,10 +468,7 @@ export class AccountDeskBus {
           (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') &&
           !settled
         ) {
-          settled = true;
-          window.clearTimeout(timer);
-          void removeDeskChannel(ch);
-          resolve(false);
+          failAndCleanup();
         }
       });
     });
@@ -455,9 +485,14 @@ export class AccountDeskBus {
   public release(): void {
     this.refCount = Math.max(0, this.refCount - 1);
     if (this.refCount === 0) {
-      accountBuses.delete(this.userId);
-      void removeDeskChannel(this.channel);
+      this.disposed = true;
+      if (accountBuses.get(this.userId) === this) {
+        accountBuses.delete(this.userId);
+      }
+      const ch = this.channel;
       this.channel = null;
+      this.subscribed = false;
+      void removeDeskChannel(ch);
     }
   }
 
