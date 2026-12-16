@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { translateAuthError } from '../authErrors';
 import {
   PUBLIC_APP_URL,
+  buildDropUrl,
   buildQuickRoomUrl,
   buildServerInviteUrl,
+  generateDropCreds,
   generateQuickRoomCreds,
   parseMacacoLink,
 } from '../links';
+import { formatBytes, formatEta, formatSpeed } from '../bananadrop/dropTypes';
 import {
   PBKDF2_ITERATIONS,
   computeChallengeProof,
@@ -141,6 +144,26 @@ describe('Direct Invite & Quick Room Links (BananaLive)', () => {
       roomCode: creds.roomCode,
       roomKey: creds.roomKey,
     });
+  });
+
+  it('builds and parses BananaDrop transfer links and formats sizes/speeds', () => {
+    const creds = generateDropCreds();
+    expect(creds.dropCode).toMatch(/^drop-[0-9a-f]{6}$/);
+    expect(creds.dropKey).toMatch(/^[0-9a-f]{14}$/);
+
+    const url = buildDropUrl(creds.dropCode, creds.dropKey);
+    expect(url).toContain('?drop=');
+    expect(parseMacacoLink(url)).toEqual({
+      kind: 'drop',
+      dropCode: creds.dropCode,
+      dropKey: creds.dropKey,
+    });
+
+    expect(formatBytes(0)).toBe('0 B');
+    expect(formatBytes(1536)).toBe('1.50 KB');
+    expect(formatBytes(5 * 1024 * 1024 * 1024)).toBe('5.00 GB');
+    expect(formatSpeed(25 * 1024 * 1024)).toBe('25.0 MB/s');
+    expect(formatEta(125)).toBe('2m 5s');
   });
 
   it('rejects empty or invalid inputs cleanly', () => {

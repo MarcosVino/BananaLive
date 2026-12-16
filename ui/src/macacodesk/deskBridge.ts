@@ -273,13 +273,28 @@ class DeskBridge {
     }
   }
 
-  public async fileStart(transferId: string, name: string, size: number): Promise<string> {
+  public async fileStart(
+    transferId: string,
+    name: string,
+    size: number,
+    folder: 'BananaDesk' | 'BananaDrop' = 'BananaDesk'
+  ): Promise<string> {
     const res = await this.callDesk<{ ok: boolean; path: string }>(
       'deskFileStart',
-      { transferId, name, size },
-      5000
+      { transferId, name, size, folder },
+      8000
     );
-    return res.path;
+    return res.path || '';
+  }
+
+  public async openFileFolder(folder: 'BananaDesk' | 'BananaDrop' = 'BananaDrop'): Promise<boolean> {
+    if (!this.isDesktopApp) return false;
+    try {
+      const res = await this.callDesk<{ ok: boolean }>('deskOpenFileFolder', { folder }, 3000);
+      return Boolean(res?.ok);
+    } catch {
+      return false;
+    }
   }
 
   public async fileChunk(transferId: string, data: string): Promise<void> {

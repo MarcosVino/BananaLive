@@ -1036,15 +1036,24 @@ private:
         if (cmd == L"deskFileStart") {
             std::wstring tid = json_mini::ExtractString(json, L"transferId");
             std::wstring name = json_mini::ExtractString(json, L"name");
+            std::wstring folder = json_mini::ExtractString(json, L"folder");
+            if (folder != L"BananaDrop") folder = L"BananaDesk";
             double sizeD = json_mini::ExtractDouble(json, L"size", 0.0);
             uint64_t sz = sizeD > 0 ? static_cast<uint64_t>(sizeD) : 0ULL;
             std::wstring outPath;
-            bool ok = m_deskInput.BeginReceiveFile(tid, name, sz, outPath);
+            bool ok = m_deskInput.BeginReceiveFile(tid, name, sz, outPath, folder);
             if (ok) {
                 ReplySuccess(reqId, L"{\"ok\":true,\"path\":\"" + json_mini::JsonEscape(outPath) + L"\"}");
             } else {
-                ReplyError(reqId, L"Não foi possível preparar recebimento do arquivo (limite 250 MB).");
+                ReplyError(reqId, L"Não foi possível preparar o arquivo no disco.");
             }
+            return;
+        }
+
+        if (cmd == L"deskOpenFileFolder") {
+            std::wstring folder = json_mini::ExtractString(json, L"folder");
+            bool ok = m_deskInput.OpenDownloadsSubfolder(folder == L"BananaDrop" ? L"BananaDrop" : L"BananaDesk");
+            ReplySuccess(reqId, std::wstring(L"{\"ok\":") + (ok ? L"true" : L"false") + L"}");
             return;
         }
 

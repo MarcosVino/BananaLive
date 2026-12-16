@@ -11,6 +11,7 @@ import {
   EyeOff,
   Film,
   Gamepad2,
+  HardDriveUpload,
   Hash,
   Link2,
   LoaderCircle,
@@ -54,10 +55,17 @@ const ShareModal = lazy(() =>
 const MacacoDeskView = lazy(() =>
   import('./macacodesk/MacacoDeskView').then((m) => ({ default: m.MacacoDeskView }))
 );
+const BananaDropView = lazy(() =>
+  import('./bananadrop/BananaDropView').then((m) => ({ default: m.BananaDropView }))
+);
+const BananaDropPanel = lazy(() =>
+  import('./bananadrop/BananaDropPanel').then((m) => ({ default: m.BananaDropPanel }))
+);
 import {
   buildQuickRoomUrl,
   buildServerInviteUrl,
   clearLocationLinkParams,
+  generateDropCreds,
   generateQuickRoomCreds,
   ParsedMacacoLink,
   parseMacacoLink,
@@ -112,7 +120,7 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '2.1.2';
+const APP_VERSION = '2.2.0';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/BananaLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 
@@ -136,7 +144,7 @@ function loadInitialPendingLink(): ParsedMacacoLink | null {
     const raw = sessionStorage.getItem(PENDING_LINK_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed && (parsed.kind === 'server' || parsed.kind === 'room')) {
+    if (parsed && (parsed.kind === 'server' || parsed.kind === 'room' || parsed.kind === 'drop')) {
       return parsed as ParsedMacacoLink;
     }
   } catch {}
@@ -231,6 +239,8 @@ function renderChannelKindIcon(kind: ServerChannelRecord['channel_kind']) {
 
 export function App() {
   const [deskOpen, setDeskOpen] = useState(false);
+  const [dropSession, setDropSession] = useState<{ code: string; key: string } | null>(null);
+  const [roomDropFileCount, setRoomDropFileCount] = useState(0);
   const autoDeskBootedRef = useRef(false);
 
   // Supabase Auth & Discord-style Servers + Saved Rooms
@@ -320,7 +330,7 @@ export function App() {
       Boolean(navigator.mediaDevices && 'getDisplayMedia' in navigator.mediaDevices));
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<'people' | 'quality'>('people');
+  const [sidebarTab, setSidebarTab] = useState<'people' | 'files' | 'quality'>('people');
   const [serverRailOpen, setServerRailOpen] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [alwaysOnTop, setAlwaysOnTop] = useState(false);
@@ -564,9 +574,19 @@ export function App() {
     };
   }, [user?.id, servers, myJoinRequests.length]);
 
+  // Open BananaDrop direct links immediately (even without login!)
+  useEffect(() => {
+    if (pendingLink?.kind !== 'drop') return;
+    const target = pendingLink;
+    updatePendingLink(null);
+    clearLocationLinkParams();
+    setDeskOpen(false);
+    setDropSession({ code: target.dropCode, key: target.dropKey });
+  }, [pendingLink]);
+
   // Process pending link from URL automatically once ready
   useEffect(() => {
-    if (!pendingLink || !user) return;
+    if (!pendingLink || pendingLink.kind === 'drop' || !user) return;
     const target = pendingLink;
     updatePendingLink(null);
     clearLocationLinkParams();
@@ -1124,6 +1144,13 @@ export function App() {
   };
 
   const processDirectLink = async (parsed: ParsedMacacoLink, activeUser: User | null) => {
+    if (parsed.kind === 'drop') {
+      await teardownCurrentRoom();
+      setDeskOpen(false);
+      setDropSession({ code: parsed.dropCode, key: parsed.dropKey });
+      return;
+    }
+
     if (parsed.kind === 'room') {
       await teardownCurrentRoom();
       await enterRoom(parsed.roomCode, parsed.roomKey, parsed.roomCode, null);
@@ -1440,6 +1467,42 @@ export function App() {
 
   /* ---------------- Lobby / Discord Hub ---------------- */
   if (!inRoom) {
+    if (dropSession) {
+      return (
+        <Suspense
+          fallback={
+            <div
+              className="lobby view-enter"
+              style={{
+                display: 'grid',
+                placeItems: 'center',
+                minHeight: '100dvh',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  color: 'var(--text-2)',
+                }}
+              >
+                <LoaderCircle size={18} className="spin" />
+                <span>Carregando BananaDrop…</span>
+              </div>
+            </div>
+          }
+        >
+          <BananaDropView
+            initialCode={dropSession.code}
+            initialKey={dropSession.key}
+            nickname={nickname}
+            onBack={() => setDropSession(null)}
+          />
+        </Suspense>
+      );
+    }
+
     if (deskOpen) {
       return (
         <Suspense
@@ -1487,6 +1550,18 @@ export function App() {
           </div>
 
           <div className="lobby-topbar-right">
+            <button
+              type="button"
+              className="btn btn-secondary lobby-desk-btn"
+              onClick={() => {
+                const creds = generateDropCreds();
+                setDropSession({ code: creds.dropCode, key: creds.dropKey });
+              }}
+              title="Abrir BananaDrop (Transferir arquivos P2P sem limite de tamanho)"
+            >
+              <HardDriveUpload size={14} color="var(--banana)" /> <span>Arquivos</span>
+            </button>
+
             <button
               type="button"
               className="btn btn-secondary lobby-desk-btn"
@@ -2511,22 +2586,32 @@ export function App() {
 
         {sidebarOpen && (
           <aside className="sidebar">
-            {canShareScreen && (
-              <div className="side-section" style={{ paddingBottom: 10 }}>
-                <div className="segmented" role="tablist">
-                  <button
-                    type="button"
-                    className="seg"
-                    aria-pressed={sidebarTab === 'people'}
-                    onClick={() => {
-                      setSidebarTab('people');
-                      setUnreadChat(false);
-                    }}
-                  >
-                    <MessageSquare size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
-                    Sala &amp; Chat
-                    {unreadChat && <span className="tab-dot" />}
-                  </button>
+            <div className="side-section" style={{ paddingBottom: 10 }}>
+              <div className="segmented" role="tablist">
+                <button
+                  type="button"
+                  className="seg"
+                  aria-pressed={sidebarTab === 'people'}
+                  onClick={() => {
+                    setSidebarTab('people');
+                    setUnreadChat(false);
+                  }}
+                >
+                  <MessageSquare size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+                  Chat
+                  {unreadChat && <span className="tab-dot" />}
+                </button>
+                <button
+                  type="button"
+                  className="seg"
+                  aria-pressed={sidebarTab === 'files'}
+                  onClick={() => setSidebarTab('files')}
+                >
+                  <HardDriveUpload size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+                  Arquivos
+                  {roomDropFileCount > 0 && <span className="tab-dot" />}
+                </button>
+                {canShareScreen && (
                   <button
                     type="button"
                     className="seg"
@@ -2534,13 +2619,39 @@ export function App() {
                     onClick={() => setSidebarTab('quality')}
                   >
                     <SlidersHorizontal size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
-                    Vídeo &amp; Som
+                    Vídeo
                   </button>
-                </div>
+                )}
               </div>
-            )}
+            </div>
 
-            {(!canShareScreen || sidebarTab === 'people') ? (
+            {/* Keep BananaDrop mounted while in room so active transfers survive tab switches */}
+            <div
+              style={{
+                display: sidebarTab === 'files' ? 'flex' : 'none',
+                flexDirection: 'column',
+                flex: 1,
+                minHeight: 0,
+              }}
+            >
+              <Suspense
+                fallback={
+                  <div style={{ padding: 16, color: 'var(--text-3)', fontSize: 12.5 }}>
+                    Carregando transferência de arquivos…
+                  </div>
+                }
+              >
+                <BananaDropPanel
+                  channelCode={`room:${roomCode}`}
+                  channelKey={roomPassword}
+                  nickname={nickname}
+                  compact
+                  onRemoteFileCountChange={setRoomDropFileCount}
+                />
+              </Suspense>
+            </div>
+
+            {sidebarTab === 'people' && (
               <div className="sidebar-people-layout">
                 <section className="side-section side-section-people">
                   <h3 className="side-title">
@@ -2606,7 +2717,9 @@ export function App() {
                   <RoomChat messages={chatMessages} onSend={sendChat} />
                 </section>
               </div>
-            ) : (
+            )}
+
+            {canShareScreen && sidebarTab === 'quality' && (
               <div className="sidebar-scroll">
                 <section className="side-section">
                 <h3 className="side-title">

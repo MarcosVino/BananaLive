@@ -657,12 +657,20 @@ public:
         return LockWorkStation() != FALSE;
     }
 
-    // ---------------- Safe File Receiver (Downloads\BananaDesk\) ----------------
-    bool BeginReceiveFile(const std::wstring& transferId, const std::wstring& rawFileName, uint64_t expectedSize, std::wstring& outDisplayPath) {
-        constexpr uint64_t kMaxFileBytes = 250ULL * 1024ULL * 1024ULL;
-        if (transferId.empty() || expectedSize > kMaxFileBytes) return false;
+    // ---------------- Safe File Receiver (Downloads\BananaDesk\ or Downloads\BananaDrop\) ----------------
+    bool BeginReceiveFile(
+        const std::wstring& transferId,
+        const std::wstring& rawFileName,
+        uint64_t expectedSize,
+        std::wstring& outDisplayPath,
+        const std::wstring& folderName = L"BananaDesk") {
+        const bool isDrop = (folderName == L"BananaDrop");
+        const uint64_t maxFileBytes = isDrop
+            ? (64ULL * 1024ULL * 1024ULL * 1024ULL) // 64 GB streaming for BananaDrop
+            : (2ULL * 1024ULL * 1024ULL * 1024ULL); // 2 GB for BananaDesk
+        if (transferId.empty() || expectedSize > maxFileBytes) return false;
 
-        std::wstring dir = GetDownloadsBananaDeskDir();
+        std::wstring dir = GetDownloadsSubDir(isDrop ? L"BananaDrop" : L"BananaDesk");
         if (dir.empty()) return false;
         std::wstring cleanName = SanitizeFileName(rawFileName);
         if (cleanName.empty()) cleanName = L"arquivo_recebido.bin";
@@ -681,9 +689,16 @@ public:
             m_activeFiles.erase(it);
         }
 
-        m_activeFiles[transferId] = ActiveFileTransfer{h, partPath, targetPath, 0, kMaxFileBytes};
+        m_activeFiles[transferId] = ActiveFileTransfer{h, partPath, targetPath, 0, maxFileBytes};
         outDisplayPath = targetPath;
         return true;
+    }
+
+    bool OpenDownloadsSubfolder(const std::wstring& folderName) const {
+        std::wstring dir = GetDownloadsSubDir(folderName == L"BananaDrop" ? L"BananaDrop" : L"BananaDesk");
+        if (dir.empty()) return false;
+        HINSTANCE res = ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        return reinterpret_cast<INT_PTR>(res) > 32;
     }
 
     bool WriteReceiveFileChunk(const std::wstring& transferId, const std::wstring& base64Data) {
@@ -772,12 +787,12 @@ private:
         return dir + L"\\" + key + L".dpapi";
     }
 
-    static std::wstring GetDownloadsBananaDeskDir() {
+    static std::wstring GetDownloadsSubDir(const std::wstring& subName) {
         PWSTR dlDir = nullptr;
         if (FAILED(SHGetKnownFolderPath(FOLDERID_Downloads, 0, nullptr, &dlDir)) || !dlDir) {
             return L"";
         }
-        std::wstring dir = std::wstring(dlDir) + L"\\BananaDesk";
+        std::wstring dir = std::wstring(dlDir) + L"\\" + subName;
         CoTaskMemFree(dlDir);
         CreateDirectoryW(dir.c_str(), nullptr);
         return dir;

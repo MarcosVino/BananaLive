@@ -10,6 +10,11 @@ export type ParsedMacacoLink =
       kind: 'room';
       roomCode: string;
       roomKey: string;
+    }
+  | {
+      kind: 'drop';
+      dropCode: string;
+      dropKey: string;
     };
 
 /** Builds a shareable direct link for a server (and optionally a specific channel). */
@@ -34,6 +39,17 @@ export function buildQuickRoomUrl(roomCode: string, roomKey = ''): string {
   return url.toString();
 }
 
+/** Builds a shareable direct link for a BananaDrop P2P file transfer session. */
+export function buildDropUrl(dropCode: string, dropKey = ''): string {
+  const url = new URL(PUBLIC_APP_URL);
+  url.searchParams.set('drop', dropCode.trim());
+  const key = dropKey.trim();
+  if (key) {
+    url.searchParams.set('k', key);
+  }
+  return url.toString();
+}
+
 /** Parses pasted URLs, query parameters, or bare server invite codes into a link action. */
 export function parseMacacoLink(rawInput: string): ParsedMacacoLink | null {
   const trimmed = rawInput.trim();
@@ -47,7 +63,7 @@ export function parseMacacoLink(rawInput: string): ParsedMacacoLink | null {
     candidate.includes('://') ||
     candidate.startsWith('?') ||
     candidate.startsWith('#') ||
-    /[?&#=]|convite|invite|sala|room/i.test(candidate)
+    /[?&#=]|convite|invite|sala|room|drop/i.test(candidate)
   ) {
     try {
       const normalized =
@@ -77,6 +93,16 @@ export function parseMacacoLink(rawInput: string): ParsedMacacoLink | null {
           kind: 'server',
           inviteCode: inviteCode.toUpperCase(),
           channelCode,
+        };
+      }
+
+      const dropCode = getParam(['drop', 'arquivo', 'file']);
+      if (dropCode) {
+        const dropKey = getParam(['k', 'key', 'senha']);
+        return {
+          kind: 'drop',
+          dropCode,
+          dropKey,
         };
       }
 
@@ -131,5 +157,16 @@ export function generateQuickRoomCreds(): { roomCode: string; roomKey: string } 
   return {
     roomCode: `${word}-${hex.slice(0, 4)}`,
     roomKey: hex.slice(4, 16),
+  };
+}
+
+/** Generates an unguessable BananaDrop transfer code + AES-GCM key pair. */
+export function generateDropCreds(): { dropCode: string; dropKey: string } {
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return {
+    dropCode: `drop-${hex.slice(0, 6)}`,
+    dropKey: hex.slice(6, 20),
   };
 }
