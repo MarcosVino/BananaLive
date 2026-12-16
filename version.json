@@ -1,7 +1,7 @@
 {
-    "version":  "2.1.2",
-    "size":  "~1.4 MB",
-    "url":  "https://github.com/MarcosVino/BananaLive/releases/download/v2.1.2/BananaLive.exe",
-    "notes":  "v2.1.2: Adiciona aviso claro na opcao \u0027Bloquear Windows (Win+L) ao encerrar sessao\u0027 e confirmacao no botao remoto de bloqueio explicando que a tela de senha do Windows so desbloqueia fisicamente no PC.",
-    "sha256":  "a505b4e7d4712e194281729a6c04df75d198319746e6b87da8e4b93a1590243d"
+    "version":  "2.2.0",
+    "size":  "~1.43 MB",
+    "url":  "https://github.com/MarcosVino/BananaLive/releases/download/v2.2.0/BananaLive.exe",
+    "notes":  "v2.2.0: Novo BananaDrop (transferidor de arquivos P2P direto sem limite de tamanho, streaming binario de 64 KB com gravacao direta em disco ate 64 GB), disponivel no Lobby por link direto (?drop=) e na aba Arquivos dentro de qualquer sala/canal.",
+    "sha256":  "e73f0a9f59f6e4c5004badb3432f742353bd287cf4c1be53308cdd2183137a89"
 }
