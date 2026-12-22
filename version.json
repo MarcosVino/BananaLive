@@ -1,7 +1,7 @@
 {
-    "version":  "2.2.0",
-    "size":  "~1.43 MB",
-    "url":  "https://github.com/MarcosVino/BananaLive/releases/download/v2.2.0/BananaLive.exe",
-    "notes":  "v2.2.0: Novo BananaDrop (transferidor de arquivos P2P direto sem limite de tamanho, streaming binario de 64 KB com gravacao direta em disco ate 64 GB), disponivel no Lobby por link direto (?drop=) e na aba Arquivos dentro de qualquer sala/canal.",
-    "sha256":  "e73f0a9f59f6e4c5004badb3432f742353bd287cf4c1be53308cdd2183137a89"
+    "version":  "2.3.0",
+    "size":  "~1.51 MB",
+    "url":  "https://github.com/MarcosVino/BananaLive/releases/download/v2.3.0/BananaLive.exe",
+    "notes":  "v2.3.0: Novo nome BananaLab + novo modulo BananaBoost (Modo Jogo seguro com Whitelist fixa do Discord/Steam/NVIDIA, reversao garantida do plano de energia, monitor CS2/Valorant, diagnostico de hardware/RAM MHz e Perfil de Visibilidade/Cor/Nitidez) + foco automatico de teclado (Alt+D, Alt+O, Ctrl+Enter).",
+    "sha256":  "b071864f61259bc1bb41adf8f5ee3ffcfd05fbeab22a3652f8327631aed0d4e7"
 }
