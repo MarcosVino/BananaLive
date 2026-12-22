@@ -131,6 +131,14 @@ class NativeBridge {
     );
   }
 
+  public callCommand<T = any>(
+    cmd: string,
+    payload: Record<string, any> = {},
+    timeoutMs = 8000
+  ): Promise<T> {
+    return this.callHost<T>(cmd, payload, timeoutMs);
+  }
+
   private callHost<T = any>(cmd: string, payload: any = {}, timeoutMs = 8000): Promise<T> {
     this.init();
     if (!window.chrome?.webview) {

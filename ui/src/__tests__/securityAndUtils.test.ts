@@ -11,6 +11,12 @@ import {
 } from '../links';
 import { formatBytes, formatEta, formatSpeed } from '../bananadrop/dropTypes';
 import {
+  BOOST_FIXED_WHITELIST,
+  BOOST_OPTIONAL_APPS,
+  CS2_SAFE_LAUNCH_OPTIONS,
+  VISIBILITY_PROFILE_GROUPS,
+} from '../bananaboost/boostTypes';
+import {
   PBKDF2_ITERATIONS,
   computeChallengeProof,
   constantTimeEqual,
@@ -190,5 +196,23 @@ describe('Auth Error Translation (pt-BR)', () => {
     ).toContain('Muitas tentativas');
     expect(translateAuthError('Failed to fetch')).toContain('Sem conexão');
     expect(translateAuthError('')).toBe('Não foi possível autenticar.');
+  });
+});
+
+describe('BananaBoost (Game Mode & Visibility Profile)', () => {
+  it('protects Discord, Steam, NVIDIA, and BananaLab in the fixed whitelist', () => {
+    const joined = BOOST_FIXED_WHITELIST.join(' ').toLowerCase();
+    expect(joined).toContain('discord');
+    expect(joined).toContain('steam');
+    expect(joined).toContain('nvidia');
+    expect(joined).toContain('bananalab');
+    expect(joined).toContain('cs2');
+    expect(joined).toContain('valorant');
+  });
+
+  it('exposes all 10 optional background app categories and safe CS2 launch options', () => {
+    expect(BOOST_OPTIONAL_APPS).toHaveLength(10);
+    expect(CS2_SAFE_LAUNCH_OPTIONS).toBe('-novid -nojoy +fps_max 0');
+    expect(VISIBILITY_PROFILE_GROUPS.map((g) => g.id)).toEqual(['cs2', 'nvidia', 'discord']);
   });
 });

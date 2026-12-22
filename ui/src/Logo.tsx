@@ -46,7 +46,7 @@ export function Wordmark({ size = 32 }: { size?: number }) {
   return (
     <div className="wordmark">
       <LogoMark size={size} />
-      <span className="wordmark-text">BananaLive</span>
+      <span className="wordmark-text">BananaLab</span>
     </div>
   );
 }

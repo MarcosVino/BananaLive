@@ -20,6 +20,7 @@
 #include "audio_loopback.h"
 #include "dxgi_capture.h"
 #include "embedded_assets.h"
+#include "game_boost.h"
 #include "macacodesk_input.h"
 #include "preview_capture.h"
 #include "updater.h"
@@ -247,7 +248,7 @@ public:
         m_hwnd = CreateWindowExW(
             0,
             wc.lpszClassName,
-            L"BananaLive",
+            L"BananaLab",
             WS_OVERLAPPEDWINDOW,
             posX,
             posY,
@@ -261,6 +262,7 @@ public:
         if (!m_hwnd) return false;
 
         ApplyDarkWindowChrome();
+        m_gameBoost.StartupRecovery();
         ShowWindow(m_hwnd, nCmdShow);
         UpdateWindow(m_hwnd);
         InitWebView();
@@ -562,6 +564,8 @@ private:
                     if (m_startInTray && !m_initialTrayApplied) {
                         m_initialTrayApplied = true;
                         MinimizeToTray();
+                    } else if (m_controller && !m_trayActive) {
+                        m_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
                     }
                     return S_OK;
                 })
@@ -1082,7 +1086,97 @@ private:
             return;
         }
 
+        // ---------------- BananaBoost (Game Mode Optimization) ----------------
+        if (cmd == L"boostGetStatus") {
+            ReplySuccess(reqId, SerializeBoostStatus(m_gameBoost.GetStatus()));
+            return;
+        }
+
+        if (cmd == L"boostActivate") {
+            game_boost::BoostConfig cfg{};
+            cfg.highPerfPower = json_mini::ExtractBool(json, L"highPerfPower", true);
+            cfg.monitorGames = json_mini::ExtractBool(json, L"monitorGames", true);
+            cfg.autoRestoreOnGameExit = json_mini::ExtractBool(json, L"autoRestoreOnGameExit", true);
+            std::wstring appsCsv = json_mini::ExtractString(json, L"closeAppsCsv");
+            if (!appsCsv.empty()) {
+                std::wstring cur;
+                for (size_t i = 0; i <= appsCsv.size(); ++i) {
+                    if (i == appsCsv.size() || appsCsv[i] == L',') {
+                        if (!cur.empty()) {
+                            std::string narrow(cur.begin(), cur.end());
+                            cfg.closeAppKeys.push_back(narrow);
+                            cur.clear();
+                        }
+                    } else if (appsCsv[i] != L' ') {
+                        cur.push_back(appsCsv[i]);
+                    }
+                }
+            }
+            std::thread([this, reqId, cfg]() {
+                auto st = m_gameBoost.Activate(cfg);
+                std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
+                                   L"\",\"data\":" + SerializeBoostStatus(st) + L"}";
+                PostJsonFromBackgroundThread(msg);
+            }).detach();
+            return;
+        }
+
+        if (cmd == L"boostRestore") {
+            std::thread([this, reqId]() {
+                auto st = m_gameBoost.Restore(L"Modo normal restaurado — plano de energia original ativo.");
+                std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
+                                   L"\",\"data\":" + SerializeBoostStatus(st) + L"}";
+                PostJsonFromBackgroundThread(msg);
+            }).detach();
+            return;
+        }
+
+        if (cmd == L"boostGetHardwareInfo") {
+            std::thread([this, reqId]() {
+                auto hw = game_boost::GameBoostService::ReadHardwareInfo();
+                std::wstring data =
+                    L"{\"cpuName\":\"" + json_mini::JsonEscape(hw.cpuName) +
+                    L"\",\"cpuCores\":" + std::to_wstring(hw.cpuCores) +
+                    L",\"gpuName\":\"" + json_mini::JsonEscape(hw.gpuName) +
+                    L"\",\"gpuVramMb\":" + std::to_wstring(hw.gpuVramMb) +
+                    L",\"ramTotalGb\":" + std::to_wstring(hw.ramTotalGb) +
+                    L",\"ramSpeedMhz\":" + std::to_wstring(hw.ramSpeedMhz) +
+                    L",\"ramMaxSpeedMhz\":" + std::to_wstring(hw.ramMaxSpeedMhz) +
+                    L",\"ramSticks\":" + std::to_wstring(hw.ramSticks) + L"}";
+                std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
+                                   L"\",\"data\":" + data + L"}";
+                PostJsonFromBackgroundThread(msg);
+            }).detach();
+            return;
+        }
+
+        if (cmd == L"boostOpenTaskManager") {
+            bool ok = game_boost::GameBoostService::OpenTaskManager();
+            ReplySuccess(reqId, std::wstring(L"{\"ok\":") + (ok ? L"true" : L"false") + L"}");
+            return;
+        }
+
         ReplyError(reqId, L"Comando desconhecido");
+    }
+
+    static std::wstring SerializeBoostStatus(const game_boost::BoostStatus& st) {
+        std::wstring out =
+            std::wstring(L"{\"active\":") + (st.active ? L"true" : L"false") +
+            L",\"powerPlanChanged\":" + (st.powerPlanChanged ? L"true" : L"false") +
+            L",\"activePowerPlanName\":\"" + json_mini::JsonEscape(st.activePowerPlanName) +
+            L"\",\"detectedGame\":\"" + json_mini::JsonEscape(st.detectedGame) +
+            L"\",\"monitorGames\":" + (st.monitorGames ? L"true" : L"false") +
+            L",\"autoRestoreOnGameExit\":" + (st.autoRestoreOnGameExit ? L"true" : L"false") +
+            L",\"closedAppsCount\":" + std::to_wstring(st.closedAppsCount) +
+            L",\"logs\":[";
+        for (size_t i = 0; i < st.logs.size(); ++i) {
+            if (i > 0) out += L",";
+            out += L"{\"ts\":" + std::to_wstring(st.logs[i].tsMs) +
+                   L",\"level\":\"" + json_mini::JsonEscape(st.logs[i].level) +
+                   L"\",\"message\":\"" + json_mini::JsonEscape(st.logs[i].message) + L"\"}";
+        }
+        out += L"]}";
+        return out;
     }
 
     void NotifyFullscreenState() {
@@ -1315,6 +1409,18 @@ private:
                 }
                 break;
 
+            case WM_SETFOCUS:
+                if (m_controller && !m_trayActive) {
+                    m_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                }
+                return 0;
+
+            case WM_ACTIVATE:
+                if (LOWORD(wParam) != WA_INACTIVE && m_controller && !m_trayActive) {
+                    m_controller->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                }
+                break;
+
             case WM_SIZE:
                 if (wParam != SIZE_MINIMIZED) {
                     ResizeWebView();
@@ -1380,6 +1486,7 @@ private:
                 RemoveTrayIcon();
                 m_deskInput.ReleaseAll();
                 m_deskInput.SetKeepAwake(false);
+                m_gameBoost.Restore(L"");
                 if (m_dxgiService) {
                     m_dxgiService->Stop();
                     m_dxgiService.reset();
@@ -1418,6 +1525,7 @@ private:
     std::unique_ptr<AudioLoopbackService> m_audioService;
     std::unique_ptr<DxgiCaptureService> m_dxgiService;
     macacodesk::MacacoDeskInputService m_deskInput;
+    game_boost::GameBoostService m_gameBoost;
     bool m_deskSuppressEscape = false;
     bool m_deskHostActive = false;
     bool m_trayActive = false;

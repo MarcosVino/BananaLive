@@ -42,6 +42,7 @@ import {
   VolumeX,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { BananaIcon, BananaOverlay } from './components/BananaOverlay';
 import { RoomChat } from './components/RoomChat';
@@ -60,6 +61,9 @@ const BananaDropView = lazy(() =>
 );
 const BananaDropPanel = lazy(() =>
   import('./bananadrop/BananaDropPanel').then((m) => ({ default: m.BananaDropPanel }))
+);
+const BananaBoostView = lazy(() =>
+  import('./bananaboost/BananaBoostView').then((m) => ({ default: m.BananaBoostView }))
 );
 import {
   buildQuickRoomUrl,
@@ -120,7 +124,7 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/BananaLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 
@@ -239,6 +243,7 @@ function renderChannelKindIcon(kind: ServerChannelRecord['channel_kind']) {
 
 export function App() {
   const [deskOpen, setDeskOpen] = useState(false);
+  const [boostOpen, setBoostOpen] = useState(false);
   const [dropSession, setDropSession] = useState<{ code: string; key: string } | null>(null);
   const [roomDropFileCount, setRoomDropFileCount] = useState(0);
   const autoDeskBootedRef = useRef(false);
@@ -583,6 +588,25 @@ export function App() {
     setDeskOpen(false);
     setDropSession({ code: target.dropCode, key: target.dropKey });
   }, [pendingLink]);
+
+  // Keyboard shortcuts: Alt+D opens BananaDesk, Alt+O opens BananaBoost from the Lobby
+  useEffect(() => {
+    if (inRoom || deskOpen || boostOpen || dropSession) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const k = e.key.toLowerCase();
+        if (k === 'd') {
+          e.preventDefault();
+          setDeskOpen(true);
+        } else if (k === 'o') {
+          e.preventDefault();
+          setBoostOpen(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [inRoom, deskOpen, boostOpen, dropSession]);
 
   // Process pending link from URL automatically once ready
   useEffect(() => {
@@ -1503,6 +1527,37 @@ export function App() {
       );
     }
 
+    if (boostOpen) {
+      return (
+        <Suspense
+          fallback={
+            <div
+              className="lobby view-enter"
+              style={{
+                display: 'grid',
+                placeItems: 'center',
+                minHeight: '100dvh',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  color: 'var(--text-2)',
+                }}
+              >
+                <LoaderCircle size={18} className="spin" />
+                <span>Carregando BananaBoost…</span>
+              </div>
+            </div>
+          }
+        >
+          <BananaBoostView onBack={() => setBoostOpen(false)} />
+        </Suspense>
+      );
+    }
+
     if (deskOpen) {
       return (
         <Suspense
@@ -1545,11 +1600,20 @@ export function App() {
       <div className="lobby view-enter">
         <header className="lobby-topbar">
           <div className="wordmark">
-            <LogoMark size={30} title="BananaLive" />
-            <span className="wordmark-text">BananaLive</span>
+            <LogoMark size={30} title="BananaLab" />
+            <span className="wordmark-text">BananaLab</span>
           </div>
 
           <div className="lobby-topbar-right">
+            <button
+              type="button"
+              className="btn btn-secondary lobby-desk-btn"
+              onClick={() => setBoostOpen(true)}
+              title="Abrir BananaBoost (Modo Jogo seguro — Alt+O)"
+            >
+              <Zap size={14} color="var(--banana)" /> <span>Otimizar</span>
+            </button>
+
             <button
               type="button"
               className="btn btn-secondary lobby-desk-btn"
@@ -2231,7 +2295,7 @@ export function App() {
         )}
 
         <span className="topbar-logo">
-          <LogoMark size={26} title="BananaLive" />
+          <LogoMark size={26} title="BananaLab" />
         </span>
 
         <div className="topbar-room">

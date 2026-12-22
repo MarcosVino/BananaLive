@@ -551,6 +551,22 @@ export const MacacoDeskView: React.FC<MacacoDeskViewProps> = ({ user, nickname, 
     }
   };
 
+  // Keyboard shortcut: Ctrl+Enter activates BananaDesk Host immediately on Desktop
+  useEffect(() => {
+    if (!isDesktop) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Enter') {
+        if (clientRef.current) return;
+        e.preventDefault();
+        if (!hostAccountActive && !hostBusy) {
+          void handleToggleAccountHost();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isDesktop, hostAccountActive, hostBusy, handleToggleAccountHost]);
+
   // Auto-activate Host on launch once DPAPI PIN has loaded
   useEffect(() => {
     if (!isDesktop || !pinLoaded || !user || !autoHost || hostAccountActive || hostBusy) return;
