@@ -1,7 +1,7 @@
 {
-    "version":  "2.3.1",
-    "size":  "~1.53 MB",
-    "url":  "https://github.com/MarcosVino/BananaLive/releases/download/v2.3.1/BananaLive.exe",
-    "notes":  "v2.3.1: Visual simplificado do BananaBoost com botoes diretos em 1 clique (Ativar Modo Jogo, Limpar Cache, Liberar RAM, Copiar CS2 e Gerenciador) e opcoes avancadas recolhidas para ficar super facil de usar.",
-    "sha256":  "de09b4bffe736d33fbb6e34090318ccd4e53093caf233f7f511dfeb982ddc822"
+    "version":  "2.3.2",
+    "size":  "~1.55 MB",
+    "url":  "https://github.com/MarcosVino/BananaLive/releases/download/v2.3.2/BananaLive.exe",
+    "notes":  "v2.3.2: BananaBoost com perfis Equilibrado (Nitidez+FPS) e Ultra FPS (PC Fraco), limpeza automatica de cache ao ativar Modo Jogo, botao Limpeza Rapida (Cache+RAM), Otimizar Placa de Video (NVIDIA NVAPI DRS / AMD Adrenalin) e cards dedicados de CS2 e Valorant 100% seguros contra VAC e Vanguard.",
+    "sha256":  "7ad01e757367fd24d0c49a3d8872761f20adff75f4e591298659a7dd787206c1"
 }
