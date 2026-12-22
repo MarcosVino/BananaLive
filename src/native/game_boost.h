@@ -15,6 +15,7 @@
 #include <objbase.h>
 #include <powrprof.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <tlhelp32.h>
 #include <wrl/client.h>
 
@@ -57,6 +58,16 @@ struct BoostStatus {
     bool autoRestoreOnGameExit = true;
     int closedAppsCount = 0;
     std::vector<BoostLogEntry> logs;
+};
+
+struct CleanCacheResult {
+    int filesDeleted = 0;
+    uint64_t freedBytes = 0;
+};
+
+struct TrimRamResult {
+    int trimmedProcesses = 0;
+    int freedMb = 0;
 };
 
 struct HardwareInfo {
@@ -192,6 +203,81 @@ public:
         return reinterpret_cast<INT_PTR>(r) > 32;
     }
 
+    // Safe cache cleanup: ONLY user %TEMP% (excluding our own boost state file) and DirectX shader cache (%LOCALAPPDATA%\D3DSCache).
+    // Never touches system files, saves, or files currently in use.
+    CleanCacheResult CleanSafeCache() {
+        CleanCacheResult res{};
+
+        wchar_t tmp[MAX_PATH]{};
+        DWORD len = GetTempPathW(MAX_PATH, tmp);
+        if (len > 0 && len < MAX_PATH) {
+            CleanDirectorySafe(std::wstring(tmp, len), res, 0, L"bananalab_boost_state.txt");
+        }
+
+        PWSTR localApp = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localApp)) && localApp) {
+            std::wstring d3dCache = std::wstring(localApp) + L"\\D3DSCache";
+            CoTaskMemFree(localApp);
+            if (GetFileAttributesW(d3dCache.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                CleanDirectorySafe(d3dCache, res, 0, L"");
+            }
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            double mb = static_cast<double>(res.freedBytes) / (1024.0 * 1024.0);
+            wchar_t mbBuf[64]{};
+            swprintf_s(mbBuf, L"%.1f MB", mb);
+            AddLog(L"ok", L"Cache temporário limpo: " + std::to_wstring(res.filesDeleted) +
+                              L" arquivo(s) removidos (" + std::wstring(mbBuf) + L" liberados).");
+        }
+        return res;
+    }
+
+    // Safe RAM trim: asks non-whitelisted background processes to release idle working set pages.
+    TrimRamResult TrimIdleRam() {
+        TrimRamResult res{};
+        MEMORYSTATUSEX before{};
+        before.dwLength = sizeof(before);
+        GlobalMemoryStatusEx(&before);
+
+        DWORD selfPid = GetCurrentProcessId();
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap != INVALID_HANDLE_VALUE) {
+            PROCESSENTRY32W pe{};
+            pe.dwSize = sizeof(pe);
+            if (Process32FirstW(snap, &pe)) {
+                do {
+                    if (pe.th32ProcessID == selfPid || pe.th32ProcessID <= 4) continue;
+                    if (IsWhitelistedProcess(pe.szExeFile)) continue;
+                    HANDLE hProc = OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID);
+                    if (hProc) {
+                        if (SetProcessWorkingSetSizeEx(hProc, static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1), 0)) {
+                            ++res.trimmedProcesses;
+                        }
+                        CloseHandle(hProc);
+                    }
+                } while (Process32NextW(snap, &pe));
+            }
+            CloseHandle(snap);
+        }
+
+        Sleep(150);
+        MEMORYSTATUSEX after{};
+        after.dwLength = sizeof(after);
+        GlobalMemoryStatusEx(&after);
+        if (after.ullAvailPhys > before.ullAvailPhys) {
+            res.freedMb = static_cast<int>((after.ullAvailPhys - before.ullAvailPhys) / (1024ULL * 1024ULL));
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            AddLog(L"ok", L"RAM otimizada (" + std::to_wstring(res.trimmedProcesses) +
+                              L" processos, ~" + std::to_wstring(res.freedMb) + L" MB liberados).");
+        }
+        return res;
+    }
+
     static HardwareInfo ReadHardwareInfo() {
         HardwareInfo info{};
 
@@ -315,6 +401,43 @@ public:
     }
 
 private:
+    static void CleanDirectorySafe(
+        const std::wstring& dir,
+        CleanCacheResult& out,
+        int depth,
+        const std::wstring& skipFileName) {
+        if (depth > 3) return;
+        std::wstring base = dir;
+        while (!base.empty() && (base.back() == L'\\' || base.back() == L'/')) base.pop_back();
+        if (base.empty()) return;
+
+        WIN32_FIND_DATAW fd{};
+        HANDLE hFind = FindFirstFileW((base + L"\\*").c_str(), &fd);
+        if (hFind == INVALID_HANDLE_VALUE) return;
+
+        do {
+            std::wstring name(fd.cFileName);
+            if (name == L"." || name == L"..") continue;
+            if (!skipFileName.empty() && ToLowerWide(name) == ToLowerWide(skipFileName)) continue;
+
+            std::wstring full = base + L"\\" + name;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue;
+
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                CleanDirectorySafe(full, out, depth + 1, L"");
+                RemoveDirectoryW(full.c_str()); // only succeeds if empty
+            } else {
+                uint64_t fsize = (static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow;
+                if (DeleteFileW(full.c_str())) {
+                    ++out.filesDeleted;
+                    out.freedBytes += fsize;
+                }
+            }
+        } while (FindNextFileW(hFind, &fd));
+
+        FindClose(hFind);
+    }
+
     static std::wstring ToLowerWide(std::wstring s) {
         for (auto& c : s) c = static_cast<wchar_t>(towlower(c));
         return s;

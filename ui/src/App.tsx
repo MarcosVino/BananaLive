@@ -124,7 +124,7 @@ import {
 } from './types';
 import { MacacoWebRtcEngine } from './webrtcEngine';
 
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.3.1';
 const CONFIRM_REDIRECT_URL = 'https://marcosvino.github.io/BananaLive/confirm.html';
 const PENDING_LINK_KEY = 'ml_pending_link_v1';
 

@@ -1156,6 +1156,35 @@ private:
             return;
         }
 
+        if (cmd == L"boostCleanCache") {
+            std::thread([this, reqId]() {
+                auto r = m_gameBoost.CleanSafeCache();
+                double mb = static_cast<double>(r.freedBytes) / (1024.0 * 1024.0);
+                wchar_t mbBuf[32]{};
+                swprintf_s(mbBuf, L"%.1f", mb);
+                std::wstring data =
+                    L"{\"filesDeleted\":" + std::to_wstring(r.filesDeleted) +
+                    L",\"freedMb\":" + std::wstring(mbBuf) + L"}";
+                std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
+                                   L"\",\"data\":" + data + L"}";
+                PostJsonFromBackgroundThread(msg);
+            }).detach();
+            return;
+        }
+
+        if (cmd == L"boostTrimRam") {
+            std::thread([this, reqId]() {
+                auto r = m_gameBoost.TrimIdleRam();
+                std::wstring data =
+                    L"{\"trimmedProcesses\":" + std::to_wstring(r.trimmedProcesses) +
+                    L",\"freedMb\":" + std::to_wstring(r.freedMb) + L"}";
+                std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
+                                   L"\",\"data\":" + data + L"}";
+                PostJsonFromBackgroundThread(msg);
+            }).detach();
+            return;
+        }
+
         ReplyError(reqId, L"Comando desconhecido");
     }
 

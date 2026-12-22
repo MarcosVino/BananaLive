@@ -42,6 +42,22 @@ class BoostBridge {
       return false;
     }
   }
+
+  public async cleanCache(): Promise<{ filesDeleted: number; freedMb: number }> {
+    return nativeBridge.callCommand<{ filesDeleted: number; freedMb: number }>(
+      'boostCleanCache',
+      {},
+      20000
+    );
+  }
+
+  public async trimRam(): Promise<{ trimmedProcesses: number; freedMb: number }> {
+    return nativeBridge.callCommand<{ trimmedProcesses: number; freedMb: number }>(
+      'boostTrimRam',
+      {},
+      12000
+    );
+  }
 }
 
 export const boostBridge = new BoostBridge();
