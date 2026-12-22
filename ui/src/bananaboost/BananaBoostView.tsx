@@ -10,7 +10,7 @@ import {
   ExternalLink,
   Eye,
   Globe,
-  MemoryStick,
+  MonitorCog,
   RotateCcw,
   Settings2,
   ShieldCheck,
@@ -24,9 +24,11 @@ import {
   BOOST_OPTIONAL_APPS,
   type BoostHardwareInfo,
   type BoostOptionalAppKey,
+  type BoostProfileMode,
   type BoostSessionPrefs,
   type BoostStatus,
   CS2_SAFE_LAUNCH_OPTIONS,
+  GAME_PRESET_CARDS,
   VISIBILITY_PROFILE_GROUPS,
   loadBoostPrefs,
   saveBoostPrefs,
@@ -56,8 +58,8 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
   const [status, setStatus] = useState<BoostStatus | null>(null);
   const [hw, setHw] = useState<BoostHardwareInfo | null>(null);
   const [busy, setBusy] = useState(false);
-  const [cleaningCache, setCleaningCache] = useState(false);
-  const [trimmingRam, setTrimmingRam] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
+  const [gpuBusy, setGpuBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [error, setError] = useState('');
   const [copiedLaunch, setCopiedLaunch] = useState(false);
@@ -73,7 +75,7 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 4500);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 5500);
   };
 
   const refreshStatus = async () => {
@@ -87,9 +89,12 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
   useEffect(() => {
     if (!isDesktop) return;
     void refreshStatus();
-    void boostBridge.getHardwareInfo().then((info) => {
-      if (info) setHw(info);
-    }).catch(() => {});
+    void boostBridge
+      .getHardwareInfo()
+      .then((info) => {
+        if (info) setHw(info);
+      })
+      .catch(() => {});
     const timer = window.setInterval(() => {
       void refreshStatus();
     }, 3000);
@@ -108,6 +113,10 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
     });
   };
 
+  const setProfileMode = (mode: BoostProfileMode) => {
+    setPrefs((p) => ({ ...p, profileMode: mode }));
+  };
+
   const handleToggleGameMode = async () => {
     if (!isDesktop || busy) return;
     setBusy(true);
@@ -120,7 +129,11 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
       } else {
         const next = await boostBridge.activate(prefs);
         setStatus(next);
-        showToast('Modo Jogo ativado! Discord e Steam protegidos.');
+        showToast(
+          prefs.cleanCacheOnActivate
+            ? 'Modo Jogo ativo + cache limpo! Discord e Steam protegidos.'
+            : 'Modo Jogo ativado! Discord e Steam protegidos.'
+        );
       }
     } catch (err: any) {
       setError(err?.message || 'Não foi possível alterar o Modo Jogo.');
@@ -129,37 +142,38 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
     }
   };
 
-  const handleCleanCache = async () => {
-    if (!isDesktop || cleaningCache) return;
-    setCleaningCache(true);
+  const handleQuickClean = async () => {
+    if (!isDesktop || cleaning) return;
+    setCleaning(true);
     setError('');
     try {
-      const r = await boostBridge.cleanCache();
-      showToast(`Cache limpo: ${r.filesDeleted} arquivos (${r.freedMb.toFixed(1)} MB liberados).`);
+      const r = await boostBridge.quickClean();
+      showToast(
+        `Limpeza concluída: ${r.filesDeleted} arquivos (${r.cacheFreedMb.toFixed(1)} MB) + ~${r.ramFreedMb} MB de RAM liberados.`
+      );
       void refreshStatus();
+      void boostBridge.getHardwareInfo().then((info) => {
+        if (info) setHw(info);
+      }).catch(() => {});
     } catch (err: any) {
-      setError(err?.message || 'Erro ao limpar cache.');
+      setError(err?.message || 'Erro ao executar limpeza rápida.');
     } finally {
-      setCleaningCache(false);
+      setCleaning(false);
     }
   };
 
-  const handleTrimRam = async () => {
-    if (!isDesktop || trimmingRam) return;
-    setTrimmingRam(true);
+  const handleOptimizeGpu = async () => {
+    if (!isDesktop || gpuBusy) return;
+    setGpuBusy(true);
     setError('');
     try {
-      const r = await boostBridge.trimRam();
-      showToast(
-        r.freedMb > 0
-          ? `RAM liberada: ~${r.freedMb} MB devolvidos ao sistema.`
-          : `RAM otimizada (${r.trimmedProcesses} processos em segundo plano).`
-      );
+      const res = await boostBridge.optimizeGpu(prefs.profileMode);
+      showToast(res.message);
       void refreshStatus();
     } catch (err: any) {
-      setError(err?.message || 'Erro ao otimizar RAM.');
+      setError(err?.message || 'Erro ao otimizar placa de vídeo.');
     } finally {
-      setTrimmingRam(false);
+      setGpuBusy(false);
     }
   };
 
@@ -178,6 +192,13 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
     hw.ramSpeedMhz > 0 &&
     (hw.ramSpeedMhz <= 2400 || (hw.ramMaxSpeedMhz > 0 && hw.ramSpeedMhz < hw.ramMaxSpeedMhz));
 
+  const gpuButtonLabel =
+    hw?.gpuVendor === 'nvidia'
+      ? 'Otimizar NVIDIA'
+      : hw?.gpuVendor === 'amd'
+        ? 'Otimizar AMD'
+        : 'Otimizar Placa de Vídeo';
+
   return (
     <div className="bboost-shell view-enter">
       <header className="bboost-topbar">
@@ -192,7 +213,7 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
             </span>
             <div>
               <strong>BananaBoost</strong>
-              <small>Otimização rápida em 1 clique</small>
+              <small>1 clique para jogar liso · 100% seguro contra VAC e Vanguard</small>
             </div>
           </div>
         </div>
@@ -209,40 +230,74 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
             <div className="bboost-web-banner" role="note">
               <Globe size={17} color="var(--banana)" style={{ flexShrink: 0, marginTop: 1 }} />
               <span>
-                Os botões de otimização funcionam no app de Windows (<strong>BananaLab.exe</strong>
-                ). Aqui na web você pode copiar as opções do CS2 e ver as dicas de visibilidade.
+                As otimizações do Windows funcionam no app desktop (<strong>BananaLab.exe</strong>
+                ). Aqui na web você pode consultar os perfis do CS2 e Valorant e copiar as opções.
               </span>
             </div>
           )}
 
-          {/* MAIN ONE-CLICK HERO */}
+          {/* MAIN CLEAN HERO — 2 PRIMARY ACTIONS + PROFILE SELECTOR */}
           <section className={`bboost-hero ${isActive ? 'active' : ''}`}>
             <div className="bboost-hero-head">
               <div>
-                <h1>{isActive ? 'Modo Jogo Ativo' : 'Pronto para jogar'}</h1>
+                <h1>{isActive ? 'Modo Jogo Ativo' : 'Otimizar com 1 Clique'}</h1>
                 <p>
                   {isActive
-                    ? 'Alto desempenho ativo. Volta ao normal sozinho quando o jogo fechar.'
-                    : '1 clique para dar prioridade ao CS2/Valorant sem fechar Discord nem Steam.'}
+                    ? 'Alto desempenho ligado. Volta ao normal sozinho quando o jogo fechar.'
+                    : 'Limpa o cache na hora, ativa Alto Desempenho e prioriza CS2 e Valorant sem fechar o Discord.'}
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              className={`btn ${isActive ? 'btn-secondary' : 'btn-primary'} bboost-big-btn`}
-              disabled={!isDesktop || busy}
-              onClick={() => void handleToggleGameMode()}
-            >
-              {isActive ? <RotateCcw size={18} /> : <Zap size={18} />}
-              {busy
-                ? isActive
-                  ? 'Restaurando…'
-                  : 'Ativando…'
-                : isActive
-                  ? 'RESTAURAR NORMAL'
-                  : 'ATIVAR MODO JOGO'}
-            </button>
+            <div className="bboost-mode-row" role="group" aria-label="Perfil de otimização">
+              <button
+                type="button"
+                className="bboost-mode-btn"
+                aria-pressed={prefs.profileMode === 'balanced'}
+                onClick={() => setProfileMode('balanced')}
+              >
+                <strong>Equilibrado (Nitidez + FPS)</strong>
+                <small>Mais FPS mantendo inimigos nítidos e fáceis de enxergar</small>
+              </button>
+              <button
+                type="button"
+                className="bboost-mode-btn"
+                aria-pressed={prefs.profileMode === 'ultra'}
+                onClick={() => setProfileMode('ultra')}
+              >
+                <strong>Ultra FPS (PC Fraco)</strong>
+                <small>Sacrifica qualidade visual para tirar o máximo de FPS</small>
+              </button>
+            </div>
+
+            <div className="bboost-hero-actions">
+              <button
+                type="button"
+                className={`btn ${isActive ? 'btn-secondary' : 'btn-primary'} bboost-big-btn`}
+                disabled={!isDesktop || busy}
+                onClick={() => void handleToggleGameMode()}
+              >
+                {isActive ? <RotateCcw size={18} /> : <Zap size={18} />}
+                {busy
+                  ? isActive
+                    ? 'Restaurando…'
+                    : 'Ativando…'
+                  : isActive
+                    ? 'RESTAURAR NORMAL'
+                    : 'ATIVAR MODO JOGO'}
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-secondary bboost-big-btn"
+                disabled={!isDesktop || cleaning}
+                onClick={() => void handleQuickClean()}
+                title="Limpa cache temporário, cache DirectX e libera RAM parada"
+              >
+                <Sparkles size={17} color="var(--banana)" />
+                {cleaning ? 'Limpando…' : 'LIMPEZA RÁPIDA'}
+              </button>
+            </div>
 
             {toast && (
               <div className="bboost-toast" role="status">
@@ -264,55 +319,29 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
                   Energia: <strong>{status.activePowerPlanName || 'Padrão'}</strong>
                 </span>
                 <span className="bboost-chip">
-                  Jogo: <strong>{status.detectedGame || 'Nenhum aberto'}</strong>
+                  Jogo: <strong>{status.detectedGame || 'Aguardando CS2 / Valorant'}</strong>
                 </span>
               </div>
             )}
           </section>
 
-          {/* 4 DIRECT ONE-CLICK BUTTONS */}
-          <section className="bboost-quick-grid" aria-label="Ações rápidas">
+          {/* 2 DIRECT UTILITY TILES: GPU OPTIMIZER + TASK MANAGER */}
+          <section className="bboost-quick-grid" aria-label="Ações de hardware">
             <button
               type="button"
               className="bboost-action-tile"
-              disabled={!isDesktop || cleaningCache}
-              onClick={() => void handleCleanCache()}
+              disabled={!isDesktop || gpuBusy}
+              onClick={() => void handleOptimizeGpu()}
             >
               <span className="bboost-action-icon">
-                <Sparkles size={18} />
+                <MonitorCog size={18} />
               </span>
               <div>
-                <strong>{cleaningCache ? 'Limpando…' : 'Limpar Cache'}</strong>
-                <small>Remove temporários e cache DirectX</small>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className="bboost-action-tile"
-              disabled={!isDesktop || trimmingRam}
-              onClick={() => void handleTrimRam()}
-            >
-              <span className="bboost-action-icon">
-                <MemoryStick size={18} />
-              </span>
-              <div>
-                <strong>{trimmingRam ? 'Liberando…' : 'Liberar RAM'}</strong>
-                <small>Devolve memória parada de fundo</small>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className="bboost-action-tile"
-              onClick={() => void handleCopyLaunchOptions()}
-            >
-              <span className="bboost-action-icon">
-                {copiedLaunch ? <Check size={18} /> : <Copy size={18} />}
-              </span>
-              <div>
-                <strong>{copiedLaunch ? 'Copiado!' : 'Copiar opções CS2'}</strong>
-                <small>{CS2_SAFE_LAUNCH_OPTIONS}</small>
+                <strong>{gpuBusy ? 'Aplicando…' : gpuButtonLabel}</strong>
+                <small>
+                  Perfil {prefs.profileMode === 'ultra' ? 'Ultra FPS' : 'Equilibrado'} direto no
+                  driver
+                </small>
               </div>
             </button>
 
@@ -327,7 +356,7 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
               </span>
               <div>
                 <strong>Gerenciador de Tarefas</strong>
-                <small>Ver uso de CPU, GPU e RAM</small>
+                <small>Conferir CPU, GPU e RAM ao vivo</small>
               </div>
             </button>
           </section>
@@ -347,18 +376,58 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
                 <span>
                   RAM: <strong>{hw.ramTotalGb} GB</strong>
                   {hw.ramSpeedMhz > 0 ? ` · ${hw.ramSpeedMhz} MHz` : ''}
+                  {typeof hw.ramUsagePct === 'number' && hw.ramUsagePct > 0
+                    ? ` · ${hw.ramUsagePct}% em uso`
+                    : ''}
                 </span>
               </div>
               {ramBelowStandard && (
                 <div className="bboost-hw-warn">
-                  <TriangleAlert size={14} color="var(--banana)" style={{ flexShrink: 0, marginTop: 1 }} />
+                  <TriangleAlert
+                    size={14}
+                    color="var(--banana)"
+                    style={{ flexShrink: 0, marginTop: 1 }}
+                  />
                   <span>
-                    RAM em <strong>{hw.ramSpeedMhz} MHz</strong> — confira se o XMP/DOCP está ligado na BIOS.
+                    RAM rodando em <strong>{hw.ramSpeedMhz} MHz</strong> — confira se o XMP/DOCP
+                    está ligado na BIOS.
                   </span>
                 </div>
               )}
             </section>
           )}
+
+          {/* GAME-SPECIFIC CARDS: CS2 & VALORANT */}
+          <section className="bboost-games-grid" aria-label="Perfis por jogo">
+            {GAME_PRESET_CARDS.map((game) => {
+              const tips =
+                prefs.profileMode === 'ultra' ? game.ultraTips : game.balancedTips;
+              return (
+                <article key={game.id} className="bboost-game-card">
+                  <div className="bboost-game-head">
+                    <strong>{game.name}</strong>
+                    <span className="bboost-game-pill">{game.antiCheat}</span>
+                  </div>
+                  <ul>
+                    {tips.map((t, idx) => (
+                      <li key={idx}>{t}</li>
+                    ))}
+                  </ul>
+                  {game.id === 'cs2' && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ marginTop: 'auto', fontSize: 12, padding: '6px 10px' }}
+                      onClick={() => void handleCopyLaunchOptions()}
+                    >
+                      {copiedLaunch ? <Check size={13} /> : <Copy size={13} />}
+                      {copiedLaunch ? 'Copiado!' : `Copiar opções (${CS2_SAFE_LAUNCH_OPTIONS})`}
+                    </button>
+                  )}
+                </article>
+              );
+            })}
+          </section>
 
           {/* COLLAPSIBLE 1: Optional Background Apps */}
           <section className="bboost-acc">
@@ -410,7 +479,7 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
               <span className="bboost-acc-left">
                 {openVisibility ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 <Eye size={15} color="var(--banana)" />
-                <span>Dicas de Visibilidade, Cor e Nitidez (CS2 / NVIDIA)</span>
+                <span>Dicas de Cor e Nitidez (NVIDIA · VibranceGUI · Discord)</span>
               </span>
             </button>
             {openVisibility && (
@@ -454,11 +523,22 @@ export const BananaBoostView: React.FC<BananaBoostViewProps> = ({ onBack }) => {
               <span className="bboost-acc-left">
                 {openAdvanced ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                 <Settings2 size={15} color="var(--text-3)" />
-                <span>Opções avançadas, Whitelist e Log</span>
+                <span>Mais opções, Whitelist e Log</span>
               </span>
             </button>
             {openAdvanced && (
               <div className="bboost-acc-body">
+                <label className="bboost-check">
+                  <input
+                    type="checkbox"
+                    checked={prefs.cleanCacheOnActivate}
+                    onChange={(e) =>
+                      setPrefs((p) => ({ ...p, cleanCacheOnActivate: e.target.checked }))
+                    }
+                  />
+                  <span>Limpar cache automaticamente ao ativar o Modo Jogo</span>
+                </label>
+
                 <label className="bboost-check">
                   <input
                     type="checkbox"

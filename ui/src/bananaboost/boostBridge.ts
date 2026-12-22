@@ -1,5 +1,11 @@
 import { nativeBridge } from '../nativeBridge';
-import type { BoostHardwareInfo, BoostSessionPrefs, BoostStatus } from './boostTypes';
+import type {
+  BoostHardwareInfo,
+  BoostProfileMode,
+  BoostSessionPrefs,
+  BoostStatus,
+  GpuOptimizeResult,
+} from './boostTypes';
 
 class BoostBridge {
   public get isDesktopApp(): boolean {
@@ -18,6 +24,8 @@ class BoostBridge {
         highPerfPower: prefs.highPerfPower,
         monitorGames: prefs.monitorGames,
         autoRestoreOnGameExit: prefs.autoRestoreOnGameExit,
+        cleanCacheOnActivate: prefs.cleanCacheOnActivate,
+        profileMode: prefs.profileMode,
         closeAppsCsv: prefs.closeAppKeys.join(','),
       },
       15000
@@ -57,6 +65,19 @@ class BoostBridge {
       {},
       12000
     );
+  }
+
+  public async quickClean(): Promise<{
+    filesDeleted: number;
+    cacheFreedMb: number;
+    ramFreedMb: number;
+    trimmedProcesses: number;
+  }> {
+    return nativeBridge.callCommand('boostQuickClean', {}, 25000);
+  }
+
+  public async optimizeGpu(mode: BoostProfileMode): Promise<GpuOptimizeResult> {
+    return nativeBridge.callCommand<GpuOptimizeResult>('boostOptimizeGpu', { mode }, 10000);
   }
 }
 

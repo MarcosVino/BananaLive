@@ -40,6 +40,8 @@ struct BoostConfig {
     bool highPerfPower = true;
     bool monitorGames = true;
     bool autoRestoreOnGameExit = true;
+    bool cleanCacheOnActivate = true;
+    std::string profileMode = "balanced"; // "balanced" | "ultra"
     std::vector<std::string> closeAppKeys;
 };
 
@@ -70,12 +72,21 @@ struct TrimRamResult {
     int freedMb = 0;
 };
 
+struct GpuOptimizeResult {
+    bool appliedNative = false;
+    bool openedPanel = false;
+    std::wstring vendor;
+    std::wstring message;
+};
+
 struct HardwareInfo {
     std::wstring cpuName;
     int cpuCores = 0;
     std::wstring gpuName;
+    std::wstring gpuVendor; // L"nvidia", L"amd", L"intel", L"other"
     int gpuVramMb = 0;
     int ramTotalGb = 0;
+    int ramUsagePct = 0;
     int ramSpeedMhz = 0;
     int ramMaxSpeedMhz = 0;
     int ramSticks = 0;
@@ -115,6 +126,19 @@ public:
         m_closedAppsCount = 0;
 
         AddLog(L"info", L"Ativando Modo Jogo — Whitelist de proteção ativa (Discord, Steam, NVIDIA, BananaLab).");
+
+        // 0. Clean temporary & DirectX cache immediately on activation when enabled
+        if (cfg.cleanCacheOnActivate) {
+            CleanCacheResult cRes{};
+            CleanCacheFilesOnly(cRes);
+            if (cRes.filesDeleted > 0) {
+                double mb = static_cast<double>(cRes.freedBytes) / (1024.0 * 1024.0);
+                wchar_t mbBuf[64]{};
+                swprintf_s(mbBuf, L"%.1f MB", mb);
+                AddLog(L"ok", L"Cache limpo automaticamente (" + std::to_wstring(cRes.filesDeleted) +
+                                  L" arquivos · " + std::wstring(mbBuf) + L" liberados).");
+            }
+        }
 
         // 1. Switch Power Plan safely with persisted original GUID for crash recovery
         if (cfg.highPerfPower) {
@@ -207,21 +231,7 @@ public:
     // Never touches system files, saves, or files currently in use.
     CleanCacheResult CleanSafeCache() {
         CleanCacheResult res{};
-
-        wchar_t tmp[MAX_PATH]{};
-        DWORD len = GetTempPathW(MAX_PATH, tmp);
-        if (len > 0 && len < MAX_PATH) {
-            CleanDirectorySafe(std::wstring(tmp, len), res, 0, L"bananalab_boost_state.txt");
-        }
-
-        PWSTR localApp = nullptr;
-        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localApp)) && localApp) {
-            std::wstring d3dCache = std::wstring(localApp) + L"\\D3DSCache";
-            CoTaskMemFree(localApp);
-            if (GetFileAttributesW(d3dCache.c_str()) != INVALID_FILE_ATTRIBUTES) {
-                CleanDirectorySafe(d3dCache, res, 0, L"");
-            }
-        }
+        CleanCacheFilesOnly(res);
 
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -232,6 +242,85 @@ public:
                               L" arquivo(s) removidos (" + std::wstring(mbBuf) + L" liberados).");
         }
         return res;
+    }
+
+    static bool OpenGpuControlPanel(const std::wstring& vendor) {
+        if (vendor == L"nvidia") {
+            HINSTANCE r = ShellExecuteW(nullptr, L"open", L"nvcplui.exe", nullptr, nullptr, SW_SHOWNORMAL);
+            if (reinterpret_cast<INT_PTR>(r) > 32) return true;
+            r = ShellExecuteW(
+                nullptr,
+                L"open",
+                L"explorer.exe",
+                L"shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jybvy8sckqj!NVIDIACorp.NVIDIAControlPanel",
+                nullptr,
+                SW_SHOWNORMAL);
+            return reinterpret_cast<INT_PTR>(r) > 32;
+        }
+        if (vendor == L"amd") {
+            const wchar_t* amdPaths[] = {
+                L"C:\\Program Files\\AMD\\CNext\\CNext\\RadeonSoftware.exe",
+                L"C:\\Program Files\\AMD\\CNext\\CNext\\CNCmd.exe",
+            };
+            for (const wchar_t* p : amdPaths) {
+                if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
+                    HINSTANCE r = ShellExecuteW(nullptr, L"open", p, nullptr, nullptr, SW_SHOWNORMAL);
+                    if (reinterpret_cast<INT_PTR>(r) > 32) return true;
+                }
+            }
+            HINSTANCE r = ShellExecuteW(
+                nullptr,
+                L"open",
+                L"explorer.exe",
+                L"shell:AppsFolder\\AdvancedMicroDevicesInc-2.AMDRadeonSoftware_0a9344xs7nr4m!AMDRadeonSoftware",
+                nullptr,
+                SW_SHOWNORMAL);
+            return reinterpret_cast<INT_PTR>(r) > 32;
+        }
+        return false;
+    }
+
+    // Applies official driver-level GPU settings via NVAPI DRS (NVIDIA) or opens AMD Adrenalin.
+    // 100% safe for VAC & Vanguard (never touches game files or memory).
+    GpuOptimizeResult OptimizeGpu(const std::string& mode) {
+        GpuOptimizeResult out{};
+        auto hw = ReadHardwareInfo();
+        out.vendor = hw.gpuVendor;
+        const bool isUltra = (mode == "ultra");
+
+        if (hw.gpuVendor == L"nvidia") {
+            if (ApplyNvidiaDrsProfile(isUltra)) {
+                out.appliedNative = true;
+                out.message = isUltra
+                                  ? L"Perfil NVIDIA Ultra FPS aplicado no driver (Energia Máxima, Baixa Latência Ultra, Textura Alto Desempenho, V-Sync Off)."
+                                  : L"Perfil NVIDIA Equilibrado aplicado no driver (Energia Máxima, Baixa Latência On, Textura Desempenho, V-Sync Off).";
+                std::lock_guard<std::mutex> lock(m_mutex);
+                AddLog(L"ok", out.message);
+                return out;
+            }
+            out.openedPanel = OpenGpuControlPanel(L"nvidia");
+            out.message = out.openedPanel
+                              ? L"Painel de Controle NVIDIA aberto! Aplique Energia: Desempenho Máximo e Baixa Latência: Ligado."
+                              : L"Driver NVIDIA detectado. Abra o Painel NVIDIA para aplicar Desempenho Máximo e Baixa Latência.";
+            std::lock_guard<std::mutex> lock(m_mutex);
+            AddLog(L"info", out.message);
+            return out;
+        }
+
+        if (hw.gpuVendor == L"amd") {
+            out.openedPanel = OpenGpuControlPanel(L"amd");
+            out.message = out.openedPanel
+                              ? L"AMD Adrenalin aberto! Ative Anti-Lag, Filtragem de Textura em Desempenho e ajuste Nitidez conforme o perfil."
+                              : L"Placa AMD detectada. Abra o AMD Software: Adrenalin e ative Anti-Lag + Filtragem em Desempenho.";
+            std::lock_guard<std::mutex> lock(m_mutex);
+            AddLog(L"info", out.message);
+            return out;
+        }
+
+        out.message = L"Placa integrada/genérica detectada — o Modo Jogo já prioriza CPU e energia sem mexer na GPU.";
+        std::lock_guard<std::mutex> lock(m_mutex);
+        AddLog(L"info", out.message);
+        return out;
     }
 
     // Safe RAM trim: asks non-whitelisted background processes to release idle working set pages.
@@ -314,18 +403,26 @@ public:
                         bestVram = desc.DedicatedVideoMemory;
                         info.gpuName = TrimWide(desc.Description);
                         info.gpuVramMb = static_cast<int>(desc.DedicatedVideoMemory / (1024ULL * 1024ULL));
+                        if (desc.VendorId == 0x10DE) info.gpuVendor = L"nvidia";
+                        else if (desc.VendorId == 0x1002 || desc.VendorId == 0x1022) info.gpuVendor = L"amd";
+                        else if (desc.VendorId == 0x8086) info.gpuVendor = L"intel";
+                        else info.gpuVendor = L"other";
                     }
                 }
             }
         }
-        if (info.gpuName.empty()) info.gpuName = L"GPU padrão do Windows";
+        if (info.gpuName.empty()) {
+            info.gpuName = L"GPU padrão do Windows";
+            info.gpuVendor = L"other";
+        }
 
-        // 3. RAM Total via GlobalMemoryStatusEx
+        // 3. RAM Total & Live Usage via GlobalMemoryStatusEx
         MEMORYSTATUSEX ms{};
         ms.dwLength = sizeof(ms);
         if (GlobalMemoryStatusEx(&ms)) {
             double gb = static_cast<double>(ms.ullTotalPhys) / (1024.0 * 1024.0 * 1024.0);
             info.ramTotalGb = static_cast<int>(gb + 0.5);
+            info.ramUsagePct = static_cast<int>(ms.dwMemoryLoad);
         }
 
         // 4. RAM Current Speed (MHz) via SMBIOS Type 17 (read-only firmware table, 0ms, no BIOS changes)
@@ -401,6 +498,107 @@ public:
     }
 
 private:
+    static void CleanCacheFilesOnly(CleanCacheResult& res) {
+        wchar_t tmp[MAX_PATH]{};
+        DWORD len = GetTempPathW(MAX_PATH, tmp);
+        if (len > 0 && len < MAX_PATH) {
+            CleanDirectorySafe(std::wstring(tmp, len), res, 0, L"bananalab_boost_state.txt");
+        }
+
+        PWSTR localApp = nullptr;
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &localApp)) && localApp) {
+            std::wstring d3dCache = std::wstring(localApp) + L"\\D3DSCache";
+            CoTaskMemFree(localApp);
+            if (GetFileAttributesW(d3dCache.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                CleanDirectorySafe(d3dCache, res, 0, L"");
+            }
+        }
+    }
+
+    // Dynamic NVAPI DRS loader — zero external SDK/DLL requirement, gracefully falls back if unavailable.
+    static bool ApplyNvidiaDrsProfile(bool ultraMode) {
+        HMODULE hNv = LoadLibraryW(L"nvapi64.dll");
+        if (!hNv) return false;
+
+        using QueryInterfaceFn = void*(__cdecl*)(uint32_t);
+        auto query = reinterpret_cast<QueryInterfaceFn>(GetProcAddress(hNv, "nvapi_QueryInterface"));
+        if (!query) {
+            FreeLibrary(hNv);
+            return false;
+        }
+
+        using InitFn = int(__cdecl*)();
+        using CreateSessionFn = int(__cdecl*)(void**);
+        using LoadSettingsFn = int(__cdecl*)(void*);
+        using GetBaseProfileFn = int(__cdecl*)(void*, void**);
+        using SetSettingFn = int(__cdecl*)(void*, void*, void*);
+        using SaveSettingsFn = int(__cdecl*)(void*);
+        using DestroySessionFn = int(__cdecl*)(void*);
+
+        auto fnInit = reinterpret_cast<InitFn>(query(0x0150E828));
+        auto fnCreate = reinterpret_cast<CreateSessionFn>(query(0x0694D52E));
+        auto fnLoad = reinterpret_cast<LoadSettingsFn>(query(0x375DBD6B));
+        auto fnGetBase = reinterpret_cast<GetBaseProfileFn>(query(0xDA8466A0));
+        auto fnSet = reinterpret_cast<SetSettingFn>(query(0x577DD202));
+        auto fnSave = reinterpret_cast<SaveSettingsFn>(query(0xFCBC7E14));
+        auto fnDestroy = reinterpret_cast<DestroySessionFn>(query(0xDAD9CFF8));
+
+        if (!fnInit || !fnCreate || !fnLoad || !fnGetBase || !fnSet || !fnSave || !fnDestroy) {
+            FreeLibrary(hNv);
+            return false;
+        }
+
+        bool ok = false;
+        if (fnInit() == 0) {
+            void* hSession = nullptr;
+            void* hProfile = nullptr;
+            if (fnCreate(&hSession) == 0 && hSession) {
+                if (fnLoad(hSession) == 0 && fnGetBase(hSession, &hProfile) == 0 && hProfile) {
+                    // NVDRS_SETTING_V1 layout (4108 bytes on x64, version = sizeof | (1 << 16))
+                    #pragma pack(push, 8)
+                    struct NvDrsSettingV1 {
+                        uint32_t version;
+                        uint16_t settingName[2048];
+                        uint32_t settingId;
+                        uint32_t settingType;      // 0 = DWORD
+                        uint32_t settingLocation;  // 0 = current profile
+                        uint32_t isCurrentPredefined;
+                        uint32_t isPredefinedValid;
+                        uint32_t u32PredefinedValue;
+                        uint32_t u32CurrentValue;
+                    };
+                    #pragma pack(pop)
+
+                    auto setDword = [&](uint32_t settingId, uint32_t value) {
+                        NvDrsSettingV1 s{};
+                        s.version = static_cast<uint32_t>(sizeof(NvDrsSettingV1)) | (1u << 16);
+                        s.settingId = settingId;
+                        s.settingType = 0; // NVDRS_DWORD_TYPE
+                        s.u32CurrentValue = value;
+                        fnSet(hSession, hProfile, &s);
+                    };
+
+                    // Power Management Mode: Prefer Maximum Performance (1)
+                    setDword(0x1057EB71u, 1u);
+                    // Low Latency Mode (Max Prerendered Frames / Ultra): 1 = On, 2 = Ultra
+                    setDword(0x007BA09Eu, ultraMode ? 2u : 1u);
+                    // Texture Filtering Quality: 10 = Performance, 20 = High Performance
+                    setDword(0x00CE2691u, ultraMode ? 20u : 10u);
+                    // Vertical Sync: Force Off (0x08416747)
+                    setDword(0x00A879CFu, 0x08416747u);
+
+                    if (fnSave(hSession) == 0) {
+                        ok = true;
+                    }
+                }
+                fnDestroy(hSession);
+            }
+        }
+
+        FreeLibrary(hNv);
+        return ok;
+    }
+
     static void CleanDirectorySafe(
         const std::wstring& dir,
         CleanCacheResult& out,

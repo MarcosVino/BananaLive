@@ -1097,6 +1097,9 @@ private:
             cfg.highPerfPower = json_mini::ExtractBool(json, L"highPerfPower", true);
             cfg.monitorGames = json_mini::ExtractBool(json, L"monitorGames", true);
             cfg.autoRestoreOnGameExit = json_mini::ExtractBool(json, L"autoRestoreOnGameExit", true);
+            cfg.cleanCacheOnActivate = json_mini::ExtractBool(json, L"cleanCacheOnActivate", true);
+            std::wstring modeW = json_mini::ExtractString(json, L"profileMode");
+            cfg.profileMode = (modeW == L"ultra") ? "ultra" : "balanced";
             std::wstring appsCsv = json_mini::ExtractString(json, L"closeAppsCsv");
             if (!appsCsv.empty()) {
                 std::wstring cur;
@@ -1138,8 +1141,10 @@ private:
                     L"{\"cpuName\":\"" + json_mini::JsonEscape(hw.cpuName) +
                     L"\",\"cpuCores\":" + std::to_wstring(hw.cpuCores) +
                     L",\"gpuName\":\"" + json_mini::JsonEscape(hw.gpuName) +
+                    L"\",\"gpuVendor\":\"" + json_mini::JsonEscape(hw.gpuVendor) +
                     L"\",\"gpuVramMb\":" + std::to_wstring(hw.gpuVramMb) +
                     L",\"ramTotalGb\":" + std::to_wstring(hw.ramTotalGb) +
+                    L",\"ramUsagePct\":" + std::to_wstring(hw.ramUsagePct) +
                     L",\"ramSpeedMhz\":" + std::to_wstring(hw.ramSpeedMhz) +
                     L",\"ramMaxSpeedMhz\":" + std::to_wstring(hw.ramMaxSpeedMhz) +
                     L",\"ramSticks\":" + std::to_wstring(hw.ramSticks) + L"}";
@@ -1178,6 +1183,42 @@ private:
                 std::wstring data =
                     L"{\"trimmedProcesses\":" + std::to_wstring(r.trimmedProcesses) +
                     L",\"freedMb\":" + std::to_wstring(r.freedMb) + L"}";
+                std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
+                                   L"\",\"data\":" + data + L"}";
+                PostJsonFromBackgroundThread(msg);
+            }).detach();
+            return;
+        }
+
+        if (cmd == L"boostQuickClean") {
+            std::thread([this, reqId]() {
+                auto c = m_gameBoost.CleanSafeCache();
+                auto r = m_gameBoost.TrimIdleRam();
+                double cacheMb = static_cast<double>(c.freedBytes) / (1024.0 * 1024.0);
+                wchar_t mbBuf[32]{};
+                swprintf_s(mbBuf, L"%.1f", cacheMb);
+                std::wstring data =
+                    L"{\"filesDeleted\":" + std::to_wstring(c.filesDeleted) +
+                    L",\"cacheFreedMb\":" + std::wstring(mbBuf) +
+                    L",\"ramFreedMb\":" + std::to_wstring(r.freedMb) +
+                    L",\"trimmedProcesses\":" + std::to_wstring(r.trimmedProcesses) + L"}";
+                std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
+                                   L"\",\"data\":" + data + L"}";
+                PostJsonFromBackgroundThread(msg);
+            }).detach();
+            return;
+        }
+
+        if (cmd == L"boostOptimizeGpu") {
+            std::wstring modeW = json_mini::ExtractString(json, L"mode");
+            std::string mode = (modeW == L"ultra") ? "ultra" : "balanced";
+            std::thread([this, reqId, mode]() {
+                auto res = m_gameBoost.OptimizeGpu(mode);
+                std::wstring data =
+                    std::wstring(L"{\"appliedNative\":") + (res.appliedNative ? L"true" : L"false") +
+                    L",\"openedPanel\":" + (res.openedPanel ? L"true" : L"false") +
+                    L",\"vendor\":\"" + json_mini::JsonEscape(res.vendor) +
+                    L"\",\"message\":\"" + json_mini::JsonEscape(res.message) + L"\"}";
                 std::wstring msg = L"{\"requestId\":\"" + json_mini::JsonEscape(reqId) +
                                    L"\",\"data\":" + data + L"}";
                 PostJsonFromBackgroundThread(msg);

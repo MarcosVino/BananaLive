@@ -46,10 +46,14 @@ export const BOOST_FIXED_WHITELIST: string[] = [
 
 export const CS2_SAFE_LAUNCH_OPTIONS = '-novid -nojoy +fps_max 0';
 
+export type BoostProfileMode = 'balanced' | 'ultra';
+
 export interface BoostSessionPrefs {
   highPerfPower: boolean;
   monitorGames: boolean;
   autoRestoreOnGameExit: boolean;
+  cleanCacheOnActivate: boolean;
+  profileMode: BoostProfileMode;
   closeAppKeys: BoostOptionalAppKey[];
 }
 
@@ -57,6 +61,8 @@ export const DEFAULT_BOOST_PREFS: BoostSessionPrefs = {
   highPerfPower: true,
   monitorGames: true,
   autoRestoreOnGameExit: true,
+  cleanCacheOnActivate: true,
+  profileMode: 'balanced',
   closeAppKeys: [],
 };
 
@@ -81,12 +87,62 @@ export interface BoostHardwareInfo {
   cpuName: string;
   cpuCores: number;
   gpuName: string;
+  gpuVendor?: 'nvidia' | 'amd' | 'intel' | 'other';
   gpuVramMb: number;
   ramTotalGb: number;
+  ramUsagePct?: number;
   ramSpeedMhz: number;
   ramMaxSpeedMhz: number;
   ramSticks: number;
 }
+
+export interface GpuOptimizeResult {
+  appliedNative: boolean;
+  openedPanel: boolean;
+  vendor: string;
+  message: string;
+}
+
+export interface GamePresetCard {
+  id: 'cs2' | 'valorant';
+  name: string;
+  antiCheat: string;
+  balancedTips: string[];
+  ultraTips: string[];
+}
+
+export const GAME_PRESET_CARDS: GamePresetCard[] = [
+  {
+    id: 'cs2',
+    name: 'Counter-Strike 2',
+    antiCheat: '100% seguro contra VAC',
+    balancedTips: [
+      'Resolução nativa (1080p) ou 1600×900 · MSAA 2x ou CMAA2',
+      'Aumentar contraste do jogador: ATIVADO',
+      'Sombras, Partículas, Shaders e Oclusão: Baixo',
+    ],
+    ultraTips: [
+      'Resolução 1280×960 (4:3) ou 1280×720 · Anti-Aliasing Desativado',
+      'FSR em Qualidade/Equilibrado · Tudo no Baixo',
+      'Aumentar contraste do jogador: ATIVADO (sem custo de FPS)',
+    ],
+  },
+  {
+    id: 'valorant',
+    name: 'Valorant',
+    antiCheat: '100% seguro contra Vanguard',
+    balancedTips: [
+      'Renderização Multithread: LIGADO · NVIDIA Reflex: Ligado + Boost',
+      'Material / Textura / Detalhe / UI: Baixo · Nitidez: Ligado',
+      'Anti-Aliasing: MSAA 2x · V-Sync: Desligado',
+    ],
+    ultraTips: [
+      'Renderização Multithread: LIGADO · NVIDIA Reflex: Ligado + Boost',
+      'Todas as qualidades no Baixo · Bloom/Distorção/Sombras: Desligado',
+      'Anti-Aliasing: Nenhum · Filtragem Anisotrópica: 1x · V-Sync: Off',
+    ],
+  },
+];
 
 export interface VisibilityChecklistGroup {
   id: string;
@@ -144,6 +200,9 @@ export function loadBoostPrefs(): BoostSessionPrefs {
       monitorGames: typeof p.monitorGames === 'boolean' ? p.monitorGames : true,
       autoRestoreOnGameExit:
         typeof p.autoRestoreOnGameExit === 'boolean' ? p.autoRestoreOnGameExit : true,
+      cleanCacheOnActivate:
+        typeof p.cleanCacheOnActivate === 'boolean' ? p.cleanCacheOnActivate : true,
+      profileMode: p.profileMode === 'ultra' ? 'ultra' : 'balanced',
       closeAppKeys,
     };
   } catch {
